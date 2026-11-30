@@ -7,6 +7,7 @@ import { setupAnnotations } from './annotations.js';
 import { createBeam } from './beam.js';
 import { createLoader } from './loader.js';
 import { touch } from './viewport.js';
+import { createPenWriting } from './handwriting.js';
 
 gsap.registerPlugin(ScrollTrigger, SplitText);
 
@@ -282,8 +283,9 @@ if (!reduceMotion) {
     ScrollTrigger.refresh();
   });
 
-  // The handwritten question is written live: each line reveals left to right at
-  // handwriting pace, one after another, with a pencil tip at the writing edge.
+  // The handwritten question is written live, as if by pen: each letter drawn stroke by stroke
+  // out of the script font's own outlines (handwriting.js), a small glowing nib riding the
+  // stroke being drawn. If the font can't be read, the old left-to-right reveal is used.
   (() => {
     const lines = $$('.hero2__line .hw');
     if (!lines.length) return;
@@ -291,25 +293,46 @@ if (!reduceMotion) {
     const tip = document.createElement('span');
     tip.className = 'hw-tip';
     host.appendChild(tip);
-    lines.forEach((l) => l.style.setProperty('--reveal', 0));
-    const tl = gsap.timeline({ paused: true });
-    lines.forEach((line, i) => {
-      const chars = line.textContent.length;
-      const state = { r: 0 };
-      tl.to(state, {
-        r: 1, duration: chars / 11, ease: 'sine.inOut',
-        onStart: () => gsap.to(tip, { opacity: 1, duration: 0.2 }),
-        onUpdate: () => {
-          line.style.setProperty('--reveal', state.r.toFixed(4));
-          const lb = line.getBoundingClientRect(), hb = host.getBoundingClientRect();
-          tip.style.left = (lb.left - hb.left + lb.width * state.r) + 'px';
-          tip.style.top = (lb.top - hb.top + lb.height * 0.62) + 'px';
-        },
-      }, i === 0 ? 0 : '+=0.28');
-    });
-    tl.to(tip, { opacity: 0, duration: 0.6 });
-    // Written right after the loader lifts and the night scene appears.
-    window.addEventListener('jr:intro', () => tl.play(), { once: true });
+    let introAt = false, play = null;
+    window.addEventListener('jr:intro', () => { introAt = true; play?.(); }, { once: true });
+
+    const wipe = () => {
+      lines.forEach((l) => l.style.setProperty('--reveal', 0));
+      const tl = gsap.timeline({ paused: true });
+      lines.forEach((line, i) => {
+        const state = { r: 0 };
+        tl.to(state, {
+          r: 1, duration: line.textContent.length / 11, ease: 'sine.inOut',
+          onStart: () => gsap.to(tip, { opacity: 1, duration: 0.2 }),
+          onUpdate: () => {
+            line.style.setProperty('--reveal', state.r.toFixed(4));
+            const lb = line.getBoundingClientRect(), hb = host.getBoundingClientRect();
+            tip.style.left = (lb.left - hb.left + lb.width * state.r) + 'px';
+            tip.style.top = (lb.top - hb.top + lb.height * 0.62) + 'px';
+          },
+        }, i === 0 ? 0 : '+=0.28');
+      });
+      tl.to(tip, { opacity: 0, duration: 0.6 });
+      play = () => tl.play();
+      if (introAt) play();
+    };
+
+    lines.forEach((l) => l.style.setProperty('--reveal', 0));   // hidden until written
+    createPenWriting(lines, `${import.meta.env.BASE_URL}fonts/bunga-mekar-script.otf`)
+      .then((pen) => {
+        lines.forEach((l) => l.style.setProperty('--reveal', 1));
+        let nibOn = false;
+        const onNib = (x, y, on) => {
+          if (on !== nibOn) { nibOn = on; gsap.to(tip, { opacity: on ? 1 : 0, duration: on ? 0.2 : 0.6 }); }
+          if (!on) return;
+          const hb = host.getBoundingClientRect();
+          tip.style.left = (x - hb.left) + 'px';
+          tip.style.top = (y - hb.top) + 'px';
+        };
+        play = () => pen.write(gsap, { onNib });
+        if (introAt) play();
+      })
+      .catch(wipe);
   })();
 
   // Titles marked data-words arrive word by word, with a breath after each sentence;

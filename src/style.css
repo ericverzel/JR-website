@@ -737,3 +737,8 @@ body.is-loading .nav { opacity: 0; }
 /* Phones: the hint for aiming the light by tilting the phone (see beam.js). */
 .hero .hero__hint.is-tilt { display: block !important; opacity: .7 !important; bottom: max(14px, env(safe-area-inset-bottom, 0px)); font-size: 11px; letter-spacing: .04em; transition: opacity 1.2s ease; }
 .hero .hero__hint.is-done { opacity: 0 !important; }
+
+/* The question written by pen (handwriting.js): each line is an SVG of the script font's
+   letters, so the text mask, padding and text-stroke of the old reveal don't apply. */
+.hero .hw.is-pen { -webkit-mask-image: none; mask-image: none; padding: 0; margin: 0; -webkit-text-stroke: 0; display: block; line-height: 0; }
+.hw.is-pen .pen { display: block; overflow: visible; filter: drop-shadow(0 0 10px rgba(2,3,8,.9)); }
