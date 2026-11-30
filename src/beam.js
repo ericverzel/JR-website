@@ -550,16 +550,16 @@ export function createBeam(canvas) {
           // strongest around his body, thinning to nothing at the edge
           float mask = smoothstep(1., .3, r);
           // its own slow flow, plus extra flow while the light is stirring it
-          float t = uTime * .05 + uStirT;
+          float t = uTime * .022 + uStirT;
           vec2 bd = normalize(uBeamDir.xy + vec2(1e-4));
           vec3 q = vec3(p * 1.55, t);
           // domain-warped noise makes the wisps fold and flow like smoke; stirring folds it harder
           vec3 w = vec3(fbm3(q + vec3(0., t * .8, 0.)), fbm3(q + vec3(5.2, 1.3, t)), 0.);
-          float f = fbm3(q * 1.25 + w * (1.9 + uStir * 1.1) + vec3(0., -t * 1.4, 0.));
+          float f = fbm3(q * 1.25 + w * (1.9 + uStir * .5) + vec3(0., -t * 1.4, 0.));
           float wisps = pow(1. - abs(f * 2. - 1.), 7.);              // thin bright filaments
           float haze = smoothstep(.4, .78, f);
           float warm = pow(1. - abs(fbm3(q * 2. + w * 2.4 + 9.) * 2. - 1.), 16.);
-          float breath = .82 + .18 * sin(uTime * .35);
+          float breath = .85 + .15 * sin(uTime * .2);
           // the side facing the light catches it; stirring makes the whole mist glow a little
           float lit = smoothstep(-.1, 1., dot(normalize(p + vec2(1e-4)), bd)) * smoothstep(1.05, .25, r);
           float glow = 1. + lit * .8 + uStir * (.35 + lit * .5);
@@ -837,9 +837,10 @@ export function createBeam(canvas) {
       // How fast the light is sweeping stirs the halo: quick to rise, slow to settle.
       const dt = Math.min(0.1, Math.max(0.001, t - lastT)); lastT = t;
       const speed = beamDir.angleTo(prevDir) / dt; prevDir.copy(beamDir);
-      const target = Math.min(1, speed * 1.6);
+      // (small hand tremor on a phone doesn't count, only a real sweep)
+      const target = Math.min(1, Math.max(0, speed - 0.08) * 1.2);
       uStir.value += (target - uStir.value) * (target > uStir.value ? 1 - Math.exp(-dt * 4) : 1 - Math.exp(-dt * 0.7));
-      if (!reduce) uStirT.value += dt * uStir.value * 0.35;
+      if (!reduce) uStirT.value += dt * uStir.value * 0.06;
 
       // He breathes and shifts his weight a little; arm and head follow the light.
       const breath = reduce ? 0 : Math.sin(t * 0.9);
