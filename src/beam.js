@@ -623,8 +623,8 @@ export function createBeam(canvas) {
   glare.scale.set(0.45, 0.45, 1);
   scene.add(glare);
 
-  /* ---------- grass, swaying ---------- */
-  const blades = small ? 40000 : 150000;
+  /* ---------- grass, swaying (desktop only: on a phone it's too small to see, so it isn't built) ---------- */
+  const blades = small ? 0 : 150000;
   const bg = new THREE.BufferGeometry();
   bg.setAttribute('position', new THREE.Float32BufferAttribute([-.5, 0, 0, .5, 0, 0, -.4, .35, 0, .4, .35, 0, -.22, .7, 0, .22, .7, 0, 0, 1, 0], 3));
   bg.setIndex([0, 1, 2, 2, 1, 3, 2, 3, 4, 4, 3, 5, 4, 5, 6]);
@@ -688,7 +688,7 @@ export function createBeam(canvas) {
       }`,
   }));
   grass.frustumCulled = false;
-  scene.add(grass);
+  if (blades) scene.add(grass);
 
   /* ---------- finishing: bloom, grade, grain, vignette ---------- */
   const composer = new EffectComposer(renderer);
