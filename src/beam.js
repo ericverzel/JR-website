@@ -759,27 +759,37 @@ export function createBeam(canvas) {
   window.addEventListener('touchstart', onTouch, { passive: true });
   window.addEventListener('touchmove', onTouch, { passive: true });
 
-  // Phones: tilt the phone to aim the light. The way it's held when it starts is "straight
-  // up"; tipping the top back raises the beam, rolling it left or right swings it across.
-  // iPhones only share motion after a tap (Apple's rule), so the hint asks for one there.
+  // Phones: the light points where the phone points, like holding a real flashlight. We take
+  // the direction the back of the phone faces (from its full orientation, so it stays steady
+  // when the phone is held upright) and follow how far it turns left/right and up/down from
+  // the way it was held at the start. iPhones only share motion after a tap (Apple's rule),
+  // so the hint asks for one there.
   let tilt = null;
+  const D = Math.PI / 180;
+  const wrap = (a) => ((a + 540) % 360) - 180;
   const onOrient = (e) => {
-    if (e.beta === null || e.gamma === null) return;
+    if (e.alpha === null || e.beta === null || e.gamma === null) return;
     const angle = screen.orientation ? screen.orientation.angle : (window.orientation || 0);
     if (angle !== 0) return;                       // portrait only
-    if (!tilt) { tilt = { b: e.beta, g: e.gamma }; hint('tilt'); }
+    const a = e.alpha * D, b = e.beta * D, g = e.gamma * D;
+    // the phone's back, in world space (x east, y north, z up)
+    const bx = -(Math.cos(a) * Math.sin(g) + Math.sin(a) * Math.sin(b) * Math.cos(g));
+    const by = -(Math.sin(a) * Math.sin(g) - Math.cos(a) * Math.sin(b) * Math.cos(g));
+    const bz = -(Math.cos(b) * Math.cos(g));
+    const heading = Math.atan2(bx, by) / D;                       // turning left/right
+    const elev = Math.asin(Math.max(-1, Math.min(1, bz))) / D;    // tipping up/down
+    if (!tilt) { tilt = { h: heading, e: elev }; hint('tilt'); }
     // the neutral pose follows very slowly, so a new way of holding the phone becomes the centre
-    tilt.b += (e.beta - tilt.b) * 0.001; tilt.g += (e.gamma - tilt.g) * 0.001;
+    const dh = wrap(heading - tilt.h), de = elev - tilt.e;
+    tilt.h = wrap(tilt.h + dh * 0.001); tilt.e += de * 0.001;
     // a narrow phone screen needs aim past its edges for the beam to lean well across the sky
-    const x = Math.max(-1.8, Math.min(1.8, (e.gamma - tilt.g) / 18));
-    const y = Math.max(0.35, Math.min(1.1, 0.72 + (e.beta - tilt.b) / 40));
-    ndc.set(x, y);
+    ndc.set(Math.max(-1.8, Math.min(1.8, dh / 22)), Math.max(0.3, Math.min(1.15, 0.72 + de / 32)));
     lastMove = performance.now();
   };
   const hintEl = document.querySelector('.hero__hint');
   const hint = (mode) => {
     if (!hintEl) return;
-    hintEl.textContent = mode === 'ask' ? 'Tap, then tilt your phone to guide the light' : 'Tilt your phone to guide the light';
+    hintEl.textContent = mode === 'ask' ? 'Tap, then move your phone to guide the light' : 'Move your phone to guide the light';
     hintEl.classList.add('is-tilt');
     clearTimeout(hint.t);
     if (mode === 'tilt') hint.t = setTimeout(() => hintEl.classList.add('is-done'), 5000);
