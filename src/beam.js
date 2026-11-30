@@ -1,0 +1,755 @@
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+// Hero, pure three.js (no images): a person on a grassy hilltop at night holds a
+// flashlight up toward the Milky Way. Layered misty ridges, broadleaf and pine
+// silhouettes framing both sides, grass in the wind, twinkling stars. The beam
+// follows the pointer; the figure breathes and his arm and head follow the light.
+// The camera never moves. It is level, with a lens shift, like a photograph.
+
+const NOISE = /* glsl */ `
+  float h31(vec3 p) { p = fract(p * 0.3183099 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+  float n3(vec3 x) {
+    vec3 i = floor(x), f = fract(x); f = f * f * (3. - 2. * f);
+    return mix(mix(mix(h31(i), h31(i + vec3(1,0,0)), f.x), mix(h31(i + vec3(0,1,0)), h31(i + vec3(1,1,0)), f.x), f.y),
+               mix(mix(h31(i + vec3(0,0,1)), h31(i + vec3(1,0,1)), f.x), mix(h31(i + vec3(0,1,1)), h31(i + vec3(1,1,1)), f.x), f.y), f.z);
+  }
+  float fbm3(vec3 p) { float v = 0., a = .5; for (int i = 0; i < 5; i++) { v += a * n3(p); p = p * 2.02 + 3.1; a *= .5; } return v; }
+`;
+
+// --- deterministic noise on the CPU ---
+const fract = (x) => x - Math.floor(x);
+const h2 = (x, z) => fract(Math.sin(x * 127.1 + z * 311.7) * 43758.5453);
+const vnoise = (x, z) => {
+  const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz;
+  const ux = fx * fx * (3 - 2 * fx), uz = fz * fz * (3 - 2 * fz);
+  const a = h2(ix, iz), b = h2(ix + 1, iz), c = h2(ix, iz + 1), d = h2(ix + 1, iz + 1);
+  return a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz;
+};
+const fbm1 = (x, seed, oct = 6) => { let v = 0, a = 0.5, f = 1; for (let i = 0; i < oct; i++) { v += a * vnoise(x * f, seed + i * 17); a *= 0.5; f *= 2.03; } return v; };
+const rng = (s) => () => { s |= 0; s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+const rand = rng(7);
+const gauss = (r) => Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(6.2831853 * r());
+
+// The hilltop: crest under the figure (z = 0), falling away steeply behind it and
+// gently toward the camera, rounding off to both sides.
+const heightAt = (x, z) => {
+  const back = z < 0 ? 0.07 * z * z : 0.0042 * z * z;
+  return -0.011 * x * x - back + (vnoise(x * 0.3 + 3, z * 0.3 + 9) - 0.5) * 0.18;
+};
+
+/* ---------------- silhouettes drawn in code (canvas), used as cut-out cards ---------------- */
+// R channel = a little inner detail (leaf clumps catch a hint of sky), A = the shape.
+function broadleafTexture(seed) {
+  // An oak-like crown: dozens of lumpy lobes of tiny leaves over an irregular dome,
+  // gaps showing a few branches, a short trunk.
+  const r = rng(seed);
+  const W = 512, H = 640;
+  const c = document.createElement('canvas'); c.width = W * 2; c.height = H * 2;
+  const x = c.getContext('2d'); x.scale(2, 2);
+  x.lineCap = 'round';
+  const cx = W / 2, cy = H * 0.42, rx = W * (0.36 + r() * 0.06), ry = H * (0.3 + r() * 0.06);
+  // trunk and main limbs
+  x.strokeStyle = 'rgb(70,70,70)';
+  const limb = (px, py, ang, len, w, d) => {
+    const ex = px + Math.cos(ang) * len, ey = py + Math.sin(ang) * len;
+    x.lineWidth = w; x.beginPath(); x.moveTo(px, py);
+    x.quadraticCurveTo((px + ex) / 2 + (r() - 0.5) * len * 0.3, (py + ey) / 2, ex, ey); x.stroke();
+    if (d > 0) for (let i = 0; i < 2; i++) limb(ex, ey, ang + (i ? 1 : -1) * (0.35 + r() * 0.4), len * 0.7, w * 0.62, d - 1);
+  };
+  limb(cx + (r() - 0.5) * 16, H, -Math.PI / 2 + (r() - 0.5) * 0.1, H * 0.3, W * 0.055, 4);
+  // lobes
+  const lobes = [];
+  for (let i = 0; i < 46; i++) {
+    const a = r() * Math.PI * 2, d = Math.pow(r(), 0.6);
+    const lx = cx + Math.cos(a) * rx * d * (0.85 + 0.15 * Math.sin(a * 3 + seed));
+    let ly = cy + Math.sin(a) * ry * d;
+    if (ly > cy + ry * 0.55) ly -= ry * 0.3;               // flatter underside
+    lobes.push([lx, ly, (0.16 + r() * 0.12) * W * (1 - d * 0.35)]);
+  }
+  for (const [lx, ly, R] of lobes) {
+    const n = (R * R) / 4.5 | 0;
+    for (let i = 0; i < n; i++) {
+      const a = r() * Math.PI * 2, rr = Math.pow(r(), 0.75) * R;
+      const px = lx + Math.cos(a) * rr, py = ly + Math.sin(a) * rr * 0.9;
+      // leaves near a lobe's top catch a little sky
+      const v = Math.min(255, 110 + ((ly - py) / R) * 80 + r() * 70) | 0;
+      x.fillStyle = `rgb(${v},${v},${v})`;
+      x.beginPath(); x.arc(px, py, 0.9 + r() * 2.2, 0, Math.PI * 2); x.fill();
+    }
+  }
+  // a few holes in the crown
+  x.globalCompositeOperation = 'destination-out';
+  for (let i = 0; i < 9; i++) {
+    const a = r() * Math.PI * 2, d = 0.35 + r() * 0.45;
+    const hx = cx + Math.cos(a) * rx * d, hy = cy + Math.sin(a) * ry * d;
+    for (let k = 0; k < 40; k++) { x.beginPath(); x.arc(hx + (r() - 0.5) * 26, hy + (r() - 0.5) * 18, 1 + r() * 3, 0, Math.PI * 2); x.fill(); }
+  }
+  x.globalCompositeOperation = 'source-over';
+  return c;
+}
+
+function pineTexture(seed) {
+  // A spruce: a ragged cone of drooping boughs heavy with needles.
+  const r = rng(seed);
+  const W = 384, H = 768;
+  const c = document.createElement('canvas'); c.width = W * 2; c.height = H * 2;
+  const x = c.getContext('2d'); x.scale(2, 2);
+  x.lineCap = 'round';
+  const cx = W / 2 + (r() - 0.5) * 8;
+  x.strokeStyle = 'rgb(70,70,70)'; x.lineWidth = W * 0.025;
+  x.beginPath(); x.moveTo(cx, H); x.lineTo(cx, H * 0.02); x.stroke();
+  const phase = r() * 6;
+  for (let y = H * 0.97; y > H * 0.02; y -= 2.2) {
+    const t = 1 - y / H;
+    const tier = 0.72 + 0.28 * Math.abs(Math.sin(t * 26 + phase + Math.sin(t * 7) * 0.8));
+    const w = W * 0.48 * Math.pow(1 - t, 0.9) * tier * Math.min(1, (t - 0.02) / 0.06);
+    if (w <= 1) continue;
+    for (const side of [-1, 1]) {
+      if (r() < 0.12) continue;                              // the odd gap
+      const len = w * (0.45 + 0.55 * Math.pow(r(), 0.6));
+      const droop = 0.18 + r() * 0.25;
+      const ex = cx + side * len, ey = y + len * droop;
+      const v = 100 + (r() * 110) | 0;
+      x.strokeStyle = `rgb(${v},${v},${v})`;
+      x.lineWidth = 1.2 + r() * 1.6;
+      x.beginPath(); x.moveTo(cx, y); x.quadraticCurveTo(cx + side * len * 0.6, y - 2, ex, ey); x.stroke();
+      // needles hanging off the bough
+      const tufts = 2 + (len / 14 | 0);
+      for (let k = 0; k < tufts; k++) {
+        const f = 0.3 + r() * 0.7;
+        const nx = cx + side * len * f, ny = y + (ey - y) * f * f;
+        x.lineWidth = 0.7 + r() * 0.9;
+        x.beginPath(); x.moveTo(nx, ny); x.lineTo(nx + side * (r() * 5), ny + 3 + r() * 9); x.stroke();
+      }
+    }
+  }
+  return c;
+}
+
+export function createBeam(canvas) {
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  } catch { return null; }
+  const small = window.innerWidth <= 720;
+  const portrait = window.innerWidth / window.innerHeight < 0.8;
+  const dpr = Math.min(window.devicePixelRatio, small ? 1.5 : 2);
+  renderer.setPixelRatio(dpr);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.05;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+  const scene = new THREE.Scene();
+  const camZ = 17;
+  const camY = heightAt(0, camZ) + 0.4;                      // very low, in the grass, looking up at him
+  const camera = new THREE.PerspectiveCamera(portrait ? 60 : 38, window.innerWidth / window.innerHeight, 0.1, 3000);
+  camera.position.set(0, camY, camZ);
+  camera.lookAt(0, camY, -100);                              // level, like a photo
+  // He stands on the right third of the frame (nearer the middle on phones).
+  const xP = 0;
+  const feetY = heightAt(xP, 0);
+  const FEET = portrait ? -0.42 : -0.5;            // where his feet sit on screen (NDC)
+  const lift = FEET + 0.5;                          // ridges and trees below were laid out for feet at -0.5
+  let shift = 0;
+  const tanHalf = () => Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const applyLens = () => {
+    // Lens shift: keeps verticals straight and puts the figure low in the frame,
+    // the sky above him.
+    const feetNdc = (feetY - camY) / (camZ * tanHalf());
+    shift = feetNdc - FEET;
+    camera.updateProjectionMatrix();
+    camera.projectionMatrix.elements[9] = shift;
+    camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+  };
+  applyLens();
+  const yAtNdc = (ndcY, depth) => camY + (ndcY + shift) * depth * tanHalf();
+  const xAtNdc = (ndcX, depth) => ndcX * depth * tanHalf() * camera.aspect;
+  const ndcDir = (x, y) => new THREE.Vector3(x, y, 0.5).unproject(camera).sub(camera.position).normalize();
+
+  const uTime = { value: 0 };
+  const beamDir = new THREE.Vector3(0.45, 0.85, -0.25).normalize();
+  const uBeamDir = { value: beamDir };
+
+  /* ---------- Milky Way frame: from the upper right corner down toward the middle of the sky ---------- */
+  const e1 = ndcDir(portrait ? -0.2 : -0.12, 1.15);
+  const d2 = ndcDir(portrait ? 0.15 : 0.2, -0.5);
+  const mwN = new THREE.Vector3().crossVectors(e1, d2).normalize();
+  const e2 = new THREE.Vector3().crossVectors(mwN, e1).normalize();
+  const phi = Math.atan2(d2.dot(e2), d2.dot(e1));
+
+  // The sky turns slowly about the celestial pole, like a time-lapse.
+  const pole = new THREE.Vector3(-0.35, 0.62, -0.7).normalize();
+  const uRot = { value: new THREE.Matrix3() };
+  const skyQ = new THREE.Quaternion(), skyQi = new THREE.Quaternion(), rotM4 = new THREE.Matrix4();
+
+  /* ---------- sky: horizon haze to near-black overhead, the Milky Way's glow ---------- */
+  const sky = new THREE.Mesh(
+    new THREE.SphereGeometry(1500, 64, 32),
+    new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false,
+      uniforms: { uTime, uBeamDir, uRot, uE1: { value: e1 }, uE2: { value: e2 }, uN: { value: mwN }, uPhi: { value: phi } },
+      vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
+      fragmentShader: /* glsl */ `
+        uniform float uTime; uniform vec3 uBeamDir, uE1, uE2, uN; uniform float uPhi; uniform mat3 uRot; varying vec3 vDir;
+        ${NOISE}
+        void main() {
+          vec3 d = normalize(vDir);
+          float el = d.y;
+          vec3 top = vec3(.0026, .0052, .0115);
+          vec3 hor = vec3(.022, .034, .068);
+          vec3 col = mix(hor, top, pow(smoothstep(-.03, .42, el), .42));
+          float cloud = smoothstep(.5, .78, fbm3(vec3(d.x * 5. + uTime * .015, d.y * 34., d.z * 5. - uTime * .008) + 3.)) * exp(-max(el - .02, 0.) * 26.) * smoothstep(-.01, .03, el);
+          col = mix(col, vec3(.045, .055, .085), cloud * .8);              // low clouds on the far horizon
+          vec3 m = uRot * d;                                            // the sky turns slowly
+          // Milky Way: a soft, grainy glow along the band, brightest toward the upper right
+          float k = dot(m, uN);
+          float th = atan(dot(m, uE2), dot(m, uE1));
+          float str = (1. - smoothstep(uPhi * .85, uPhi * 1.15, th)) * smoothstep(-.6, -.1, th) * (.7 + .5 * smoothstep(0., uPhi, th));
+          float w = .05 * (1. + .5 * (fbm3(m * 9.) - .5));
+          float core = exp(-k * k / (w * w));
+          float wide = exp(-k * k / (w * w * 6.));
+          float cl = fbm3(m * 60.) * .35 + fbm3(m * 160.) * .65;   // fine grain, no big smoky clouds
+          float lanes = smoothstep(.5, .66, fbm3(m * 22. + 7.)) * exp(-k * k / (w * w * .6));
+          vec3 mw = vec3(.10, .11, .17) * core * pow(cl, 2.2) * .9 * (1. - lanes * .9) + vec3(.014, .017, .03) * wide * cl;
+          col += mw * str;
+          // the beam brightens the haze it passes through
+          float ang = acos(clamp(dot(d, uBeamDir), -1., 1.));
+          col += vec3(.015, .022, .04) * exp(-ang * ang / .02);
+          gl_FragColor = vec4(col, 1.);
+        }`,
+    }),
+  );
+  sky.renderOrder = -2;
+  scene.add(sky);
+
+  /* ---------- stars: crisp points, thousands of faint ones, a few bright; dense dust in the Milky Way ---------- */
+  let stars;
+  {
+    const nBg = small ? 50000 : 150000, nMw = small ? 22000 : 52000;
+    const pos = [], size = [], bright = [], seed = [], col = [];
+    const R = 1200;
+    const push = (dir, s, b) => {
+      pos.push(dir.x * R, dir.y * R, dir.z * R);
+      size.push(s); bright.push(b); seed.push(rand());
+      const warm = rand();
+      const c = warm < 0.18 ? [1, 0.9, 0.78] : warm < 0.45 ? [0.78, 0.86, 1] : [0.92, 0.95, 1];
+      col.push(...c);
+    };
+    const v = new THREE.Vector3();
+    for (let i = 0; i < nBg; i++) {
+      const az = (rand() - 0.5) * 2 * 1.15;                // ±66° around straight ahead
+      const el = Math.asin(-0.03 + rand() * 0.95);
+      v.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
+      const m = Math.pow(rand(), 6);
+      push(v, 1.35 + m * 1.0 + rand() * 0.45, 0.12 + m * 1.6 + Math.pow(rand(), 2) * 1.0);
+    }
+    const tmp = new THREE.Vector3();
+    for (let i = 0; i < nMw; i++) {
+      const th = -0.6 + rand() * (phi + 0.75);
+      const strength = (1 - THREE.MathUtils.smoothstep(th, phi * 0.85, phi * 1.15)) * THREE.MathUtils.smoothstep(th, -0.6, -0.1);
+      if (rand() > strength) continue;
+      const off = gauss(rand) * 0.045;
+      // clumps and dark lanes
+      const clump = vnoise(th * 30, off * 300 + 5) * 0.6 + vnoise(th * 90, off * 900) * 0.4;
+      if (rand() > clump * clump * 1.6) continue;
+      tmp.copy(e1).multiplyScalar(Math.cos(th)).addScaledVector(e2, Math.sin(th)).addScaledVector(mwN, off).normalize();
+      const m = Math.pow(rand(), 14);
+      push(tmp, 0.8 + m * 1.5 + rand() * 0.25, 0.06 + Math.pow(rand(), 2) * 0.3 + m * 1.8);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('aSize', new THREE.Float32BufferAttribute(size, 1));
+    g.setAttribute('aBright', new THREE.Float32BufferAttribute(bright, 1));
+    g.setAttribute('aSeed', new THREE.Float32BufferAttribute(seed, 1));
+    g.setAttribute('aColor', new THREE.Float32BufferAttribute(col, 3));
+    stars = new THREE.Points(g, new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      uniforms: { uTime, uBeamDir, uDpr: { value: dpr } },
+      vertexShader: /* glsl */ `
+        attribute float aSize, aBright, aSeed; attribute vec3 aColor;
+        uniform float uTime, uDpr; uniform vec3 uBeamDir;
+        varying vec3 vC;
+        void main() {
+          vec3 d = normalize((modelMatrix * vec4(position, 0.)).xyz);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+          float tw = .6 + .4 * sin(uTime * (1.2 + aSeed * 2.4) + aSeed * 80.) * sin(uTime * (.5 + aSeed) + aSeed * 13.);
+          float ang = acos(clamp(dot(d, uBeamDir), -1., 1.));
+          float reveal = 1. + 1.4 * exp(-ang * ang / .03);       // the light seems to find more stars
+          vC = aColor * min(aBright * tw * reveal, 1.1) * smoothstep(-.02, .03, d.y);   // crisp points, no big glows
+          gl_PointSize = aSize * uDpr;
+        }`,
+      fragmentShader: /* glsl */ `
+        varying vec3 vC;
+        void main() {
+          float r = length(gl_PointCoord - .5) * 2.;
+          float a = exp(-r * r * 6.) - .003;
+          if (a <= 0.) discard;
+          gl_FragColor = vec4(vC * a, 1.);
+        }`,
+    }));
+    stars.renderOrder = -1;
+    stars.frustumCulled = false;
+    scene.add(stars);
+  }
+
+  /* ---------- far ridges: layered, bluer and mistier with distance ---------- */
+  const ridge = (depth, ndcTop, ndcAmp, freq, seed, color, mist, treeline = 0) => {
+    const span = depth * tanHalf() * Math.max(camera.aspect, 1.2) * 3;
+    const top = yAtNdc(ndcTop + lift, depth), amp = ndcAmp * depth * tanHalf();
+    const unit = depth * tanHalf();
+    const pts = [];
+    const N = 700;
+    for (let i = 0; i <= N; i++) {
+      const x = -span / 2 + (i / N) * span;
+      let y = top + (fbm1((x / unit) * freq, seed, 4) - 0.5) * amp * 3.2 + (fbm1((x / unit) * freq * 4, seed + 9, 3) - 0.5) * amp * 0.5;
+      if (treeline) y += Math.pow(vnoise((x / unit) * 160, seed + 3), 2) * treeline * unit;
+      pts.push(new THREE.Vector2(x, y));
+    }
+    const base = top - amp * 6 - 40;
+    pts.push(new THREE.Vector2(span / 2, base), new THREE.Vector2(-span / 2, base));
+    const geo = new THREE.ShapeGeometry(new THREE.Shape(pts));
+    const m = new THREE.Mesh(geo, new THREE.ShaderMaterial({
+      uniforms: { uCol: { value: new THREE.Color(color) }, uMist: { value: new THREE.Color(0x3a3430) }, uTop: { value: top + amp }, uAmp: { value: amp * 2.6 }, uMistAmt: { value: mist } },
+      vertexShader: 'varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position,1.); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+      fragmentShader: /* glsl */ `
+        uniform vec3 uCol, uMist; uniform float uTop, uAmp, uMistAmt; varying vec3 vW;
+        ${NOISE}
+        void main() {
+          float low = 1. - smoothstep(uTop - uAmp, uTop, vW.y);      // valley mist pools low
+          float n = fbm3(vec3(vW.x * .02, vW.y * .05, 1.));
+          vec3 c = mix(uCol, uMist, low * uMistAmt * (.7 + .5 * n));
+          c *= .92 + .16 * fbm3(vec3(vW.xy * .08, 3.));              // forest texture on the slopes
+          gl_FragColor = vec4(c, 1.);
+        }`,
+    }));
+    m.position.z = camZ - depth;
+    scene.add(m);
+  };
+  ridge(900, -0.37, 0.035, 0.9, 11, 0x1b2430, 0.3);
+  ridge(620, -0.395, 0.035, 1.2, 23, 0x121922, 0.3);
+  ridge(380, -0.42, 0.03, 1.6, 37, 0x0b1017, 0.25, 0.002);
+  ridge(200, -0.445, 0.025, 2.1, 51, 0x06090d, 0.2, 0.003);
+  {
+    const d = 60, unit = d * tanHalf(), pts = [];
+    for (let i = 0; i <= 200; i++) {
+      const nx = -0.2 + i / 200 * 1.6, x = nx * unit * camera.aspect;
+      const y = yAtNdc(FEET + 0.1 + 0.16 * Math.exp(-Math.pow((nx - 0.62) / 0.28, 2)) + (fbm1(nx * 9, 77, 4) - 0.5) * 0.03, d);
+      pts.push(new THREE.Vector2(x, y));
+    }
+    pts.push(new THREE.Vector2(1.4 * unit * camera.aspect, yAtNdc(-1.4, d)), new THREE.Vector2(-0.2 * unit * camera.aspect, yAtNdc(-1.4, d)));
+    const hill = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(pts)), new THREE.MeshBasicMaterial({ color: 0x080b10 }));
+    hill.position.z = camZ - d;
+    scene.add(hill);
+  }
+
+  /* ---------- the hill ---------- */
+  const tg = new THREE.PlaneGeometry(320, 120, 260, 160);
+  tg.translate(0, -20, 0);
+  tg.rotateX(-Math.PI / 2);
+  const tp = tg.attributes.position;
+  for (let i = 0; i < tp.count; i++) tp.setY(i, heightAt(tp.getX(i), tp.getZ(i)));
+  tg.computeVertexNormals();
+  scene.add(new THREE.Mesh(tg, new THREE.MeshStandardMaterial({ color: 0x0a0e0a, roughness: 1 })));
+
+  /* ---------- light ---------- */
+  scene.add(new THREE.HemisphereLight(0x3a4c78, 0x070906, 0.7));
+  const rim = new THREE.DirectionalLight(0xa8bcf0, 1.1);       // the sky behind him, outlining his shape
+  rim.position.set(4, 7, -14);
+  scene.add(rim);
+  const fill = new THREE.DirectionalLight(0x8094c8, 0.4);    // faint sky fill on his back
+  fill.position.set(-4, 6, 12);
+  scene.add(fill);
+
+  /* ---------- trees: drawn silhouettes framing both sides ---------- */
+  const texOf = (cv) => { const t = new THREE.CanvasTexture(cv); t.anisotropy = 4; return t; };
+  const broadTex = [broadleafTexture(3), broadleafTexture(17), broadleafTexture(41)].map(texOf);
+  const pineTex = [pineTexture(5), pineTexture(29), pineTexture(63)].map(texOf);
+  const treeMat = (tex, color, h) => new THREE.ShaderMaterial({
+    transparent: true, side: THREE.DoubleSide,
+    uniforms: { map: { value: tex }, uCol: { value: new THREE.Color(color) }, uTime, uSeed: { value: rand() * 10 }, uH: { value: h } },
+    vertexShader: /* glsl */ `
+      uniform float uTime, uSeed, uH; varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        vec3 p = position;
+        float sway = sin(uTime * .55 + uSeed) * .6 + sin(uTime * 1.27 + uSeed * 2.3) * .25;
+        p.x += sway * uv.y * uv.y * uH * .006;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D map; uniform vec3 uCol; varying vec2 vUv;
+      void main() {
+        vec4 t = texture2D(map, vUv);
+        if (t.a < .04) discard;
+        vec3 c = uCol * (.45 + 1.5 * t.r * t.r);
+        float above = texture2D(map, vUv + vec2(0., .006)).a;
+        c += vec3(.010, .015, .026) * t.a * (1. - above);           // the sky catches the top edges
+        gl_FragColor = vec4(c, t.a);
+      }`,
+  });
+  const tree = (kind, ndcX, depth, ndcTop, color, baseNdc = -0.46) => {
+    const tex = kind === 'pine' ? pineTex[(rand() * 3) | 0] : broadTex[(rand() * 3) | 0];
+    depth *= camZ / 11.5;
+    const z = camZ - depth, x = xAtNdc(ndcX, depth);
+    const baseY = yAtNdc(baseNdc + lift - (portrait ? 0.14 : 0), depth);   // phones: crest sits lower, hide the trunks                   // foot hidden just behind the crest
+    const h = yAtNdc(ndcTop + lift, depth) - baseY;
+    const w = h * (kind === 'pine' ? 384 / 768 : 512 / 640) * (0.85 + rand() * 0.3);
+    const g = new THREE.PlaneGeometry(w, h);
+    g.translate(0, h / 2, 0);
+    const m = new THREE.Mesh(g, treeMat(tex, color, h));
+    if (rand() < 0.5) m.scale.x = -1;
+    m.position.set(x, baseY, z);
+    scene.add(m);
+  };
+  // far treeline on the shoulders of the hill, hazier
+  const sides = portrait ? [0.95, 1.0] : [0.55, 1.15];
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < (portrait ? 0 : 16); i++) {
+      const nx = s * (sides[0] + 0.05 + rand() * (sides[1] - sides[0] + 0.15));
+      tree(rand() < 0.55 ? 'pine' : 'broad', nx, 70 + rand() * 50, -0.33 + rand() * 0.1, 0x0b1320, -0.56);
+    }
+  }
+  // the framing trees: [kind, ndcX, depth, ndcTop, ndcBase]; the near ones run off the
+  // bottom corners, the farther ones stand just behind the crest
+  const layout = [
+    ['broad', -1.02, 17, 0.12, -1.25], ['pine', -0.9, 24, 0.2, -1.0], ['broad', -0.8, 21, -0.02, -1.1],
+    ['pine', -0.7, 30, 0.0, -0.75], ['pine', -0.6, 36, -0.14, -0.6], ['broad', -0.53, 40, -0.27, -0.52],
+    ['pine', -0.46, 48, -0.3, -0.48], ['broad', -0.4, 56, -0.36, -0.46], ['broad', -1.12, 15, -0.2, -1.3],
+    ['pine', 0.97, 19, 0.22, -1.2], ['broad', 0.84, 23, -0.02, -1.1], ['pine', 0.73, 29, -0.06, -0.8],
+    ['pine', 0.64, 36, -0.17, -0.6], ['broad', 1.08, 17, 0.06, -1.25], ['pine', 0.56, 44, -0.28, -0.5],
+    ['broad', 0.49, 52, -0.35, -0.47], ['pine', 0.43, 60, -0.38, -0.46], ['broad', 0.66, 30, -0.22, -0.9],
+  ];
+  for (const [k, nx, d, top, base] of layout) {
+    const sx = portrait ? Math.sign(nx) * (0.86 + (Math.abs(nx) - 0.4) * 0.8) : nx;
+    tree(k, sx, d, top + (rand() - 0.5) * 0.04, 0x03070a, base);
+  }
+  // low dark masses in the corners, down to the grass
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < 5; i++) {
+      tree('broad', s * (0.62 + rand() * 0.5), 13 + rand() * 6, -0.42 + rand() * 0.12, 0x030509, -1.3);
+    }
+  }
+
+  /* ---------- the figure: grey jacket, khaki trousers, backpack, flashlight raised ---------- */
+  const person = new THREE.Group();
+  person.position.set(xP, feetY - 0.01, 0);
+  person.rotation.y = 0.35;
+  person.scale.x = -1;                           // mirrored: the light is held up on our left, like the photo                     // local -z is his facing: back to us, looking out over the valley
+  scene.add(person);
+  const silhouette = new THREE.MeshBasicMaterial({ color: 0x04060a });   // a plain silhouette against the sky
+  const jacket = silhouette, jacketDark = silhouette, trousers = silhouette, dark = silhouette, boots = silhouette;
+  const skin = silhouette, hairMat = silhouette;
+  const capsule = (r, len, mat) => new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 8, 20), mat);
+  const body = new THREE.Group(); person.add(body);
+  const add = (parent, m, x, y, z, rx = 0, rz = 0, ry = 0) => { m.position.set(x, y, z); m.rotation.set(rx, ry, rz); parent.add(m); return m; };
+  // legs: thigh and shin with a soft knee, boots with soles
+  for (const sx of [-1, 1]) {
+    add(person, capsule(0.075, 0.36, trousers), sx * 0.09, 0.7, sx > 0 ? 0.02 : 0, sx > 0 ? 0.06 : -0.02, sx * 0.03);
+    add(person, capsule(0.062, 0.34, trousers), sx * 0.1, 0.3, sx > 0 ? 0.01 : 0, sx > 0 ? -0.04 : 0.02);
+    const boot = capsule(0.062, 0.14, boots); boot.scale.set(1, 0.9, 1); add(person, boot, sx * 0.105, 0.065, -0.05, Math.PI / 2);
+  }
+  add(person, new THREE.Mesh(new THREE.SphereGeometry(0.16, 20, 14), trousers), 0, 0.9, 0).scale.set(1.12, 0.75, 0.8);   // hips
+  // jacket body, slightly bloused, with a hem band
+  const torso = new THREE.Mesh(new THREE.LatheGeometry(
+    [[0, 0], [0.185, 0], [0.19, 0.04], [0.18, 0.16], [0.19, 0.32], [0.205, 0.46], [0.205, 0.53], [0.17, 0.6], [0.09, 0.645], [0, 0.65]].map(([a2, b2]) => new THREE.Vector2(a2, b2)), 36), jacket);
+  torso.position.y = 0.84; torso.scale.set(1, 1, 0.66); body.add(torso);
+  add(body, new THREE.Mesh(new THREE.TorusGeometry(0.185, 0.018, 8, 36), jacketDark), 0, 0.86, 0, Math.PI / 2).scale.set(1, 0.66, 1);
+  // hood lying on the shoulders and upper back
+  add(body, new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.045, 12, 24), jacketDark), 0, 1.47, 0.02, Math.PI / 2);
+  add(body, new THREE.Mesh(new THREE.SphereGeometry(0.1, 18, 12), jacketDark), 0, 1.42, 0.1).scale.set(1.25, 0.75, 0.55);
+  add(body, new THREE.Mesh(new THREE.SphereGeometry(0.07, 16, 12), jacket), -0.18, 1.39, 0);
+  add(body, new THREE.Mesh(new THREE.SphereGeometry(0.07, 16, 12), jacket), 0.18, 1.39, 0);
+  // backpack: main bag, lid, side bottles, a rolled mat underneath, straps
+  const pack = capsule(0.11, 0.17, dark); pack.scale.set(1.15, 1, 0.58); add(body, pack, 0, 1.12, 0.15);
+  const lid = capsule(0.07, 0.14, dark); lid.scale.set(1, 0.55, 0.7); add(body, lid, 0, 1.33, 0.15, 0, Math.PI / 2);
+  for (const sx of [-1, 1]) add(body, new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.15, 12), jacketDark), sx * 0.14, 1.03, 0.15);
+  add(body, new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.3, 16), trousers), 0, 0.93, 0.15, 0, Math.PI / 2);
+  for (const sx of [-0.09, 0.09]) add(body, new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.013, 6, 18, Math.PI), dark), sx, 1.3, 0.02, 0, 0, Math.PI / 2);
+  add(body, capsule(0.045, 0.06, skin), 0, 1.53, 0);                         // neck
+  const head = new THREE.Group(); head.position.set(0, 1.64, 0); body.add(head);
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.1, 28, 20), skin); skull.scale.set(0.9, 1.05, 1); head.add(skull);
+  add(head, new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 8), skin), -0.09, -0.005, 0).scale.set(0.6, 1, 1);
+  add(head, new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 8), skin), 0.09, -0.005, 0).scale.set(0.6, 1, 1);
+  {
+    // short, curly hair: many small curls over the crown and back
+    const hr = rng(99), parts = [];
+    for (let i = 0; i < 150; i++) {
+      const a2 = hr() * Math.PI * 2, el = Math.asin(hr() * 1.1 - 0.12);
+      if (Math.sin(a2) > 0.5 && el < 0.45) continue;           // leave the face side bare
+      const g = new THREE.IcosahedronGeometry(0.022 + hr() * 0.018, 1);
+      const rr = 0.1 + hr() * 0.012;
+      g.translate(Math.cos(a2) * Math.cos(el) * rr, Math.sin(el) * rr * 1.05 + 0.015, -Math.sin(a2) * Math.cos(el) * rr);
+      parts.push(g);
+    }
+    head.add(new THREE.Mesh(mergeGeos(parts), hairMat));
+  }
+  // a knitted beanie with a folded brim
+  add(head, new THREE.Mesh(new THREE.SphereGeometry(0.112, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.52), dark), 0, 0.02, 0).scale.set(0.95, 1.12, 1.03);
+  add(head, new THREE.Mesh(new THREE.TorusGeometry(0.104, 0.02, 10, 30), dark), 0, 0.02, 0, Math.PI / 2).scale.set(0.95, 1.03, 1);
+  // left arm, relaxed, hand by his side
+  const larm = new THREE.Group(); larm.position.set(-0.2, 1.4, 0); larm.rotation.z = -0.12; body.add(larm);
+  add(larm, capsule(0.056, 0.24, jacket), 0, -0.16, 0);
+  add(larm, capsule(0.049, 0.22, jacket), 0.01, -0.44, -0.03, 0.14);
+  add(larm, new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.012, 6, 14), jacketDark), 0.01, -0.56, -0.045, Math.PI / 2);
+  add(larm, new THREE.Mesh(new THREE.SphereGeometry(0.043, 12, 10), skin), 0.01, -0.62, -0.05).scale.set(0.8, 1.15, 0.65);
+  // right arm, raised: upper arm and forearm meet at a bent elbow (posed each frame)
+  const arm = new THREE.Group(); arm.position.set(0.2, 1.42, 0); body.add(arm);
+  add(arm, capsule(0.056, 0.2, jacket), 0, 0.15, 0);
+  const fore = new THREE.Group(); body.add(fore);
+  add(fore, capsule(0.05, 0.2, jacket), 0, 0.13, 0);
+  add(fore, new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.012, 6, 14), jacketDark), 0, 0.25, 0, Math.PI / 2);
+  add(fore, new THREE.Mesh(new THREE.SphereGeometry(0.044, 12, 10), skin), 0, 0.3, 0).scale.set(0.85, 1.1, 0.75);
+  add(fore, new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.024, 0.2, 16), new THREE.MeshStandardMaterial({ color: 0x2d2f33, metalness: 0.8, roughness: 0.3 })), 0, 0.37, 0);
+  const tipLocal = new THREE.Vector3(0, 0.48, 0);
+  const upperDir = new THREE.Vector3();
+
+  const spill = new THREE.PointLight(0xe4ecff, 5, 7, 2);   // the flashlight lights his hair, shoulders and the grass
+  scene.add(spill);
+
+  /* ---------- the beam: bright at the lens, opening into a soft blue haze ---------- */
+  const L = 55;
+  const cone = (rFar, strength, fallPow, noiseAmt, edge) => {
+    const g = new THREE.CylinderGeometry(rFar, 0.04, L, 96, 1, true);
+    g.translate(0, L / 2, 0);
+    return new THREE.Mesh(g, new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      uniforms: { uTime, uStrength: { value: strength }, uFall: { value: fallPow }, uNoise: { value: noiseAmt }, uEdge: { value: edge } },
+      vertexShader: /* glsl */ `
+        varying vec3 vLocal; varying vec3 vN; varying vec3 vView;
+        void main() {
+          vLocal = position;
+          vec4 wp = modelMatrix * vec4(position, 1.);
+          vN = normalize(mat3(modelMatrix) * normal);
+          vView = normalize(cameraPosition - wp.xyz);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform float uTime, uStrength, uFall, uNoise, uEdge;
+        varying vec3 vLocal; varying vec3 vN; varying vec3 vView;
+        ${NOISE}
+        void main() {
+          float along = clamp(vLocal.y / ${L.toFixed(1)}, 0., 1.);
+          float facing = pow(abs(dot(normalize(vN), normalize(vView))), uEdge);
+          float fall = pow(1. - along, uFall) * smoothstep(0., .004, along);
+          float haze = 1. - uNoise * .5 + uNoise * fbm3(vLocal * .1 + vec3(0., -uTime * .3, uTime * .05));
+          vec3 col = mix(vec3(.9, .92, 1.), vec3(.42, .38, 1.), smoothstep(0., .2, along));
+          gl_FragColor = vec4(col * facing * fall * haze * uStrength, 1.);
+        }`,
+    }));
+  };
+  const beam = new THREE.Group();
+  beam.add(cone(L * 0.2, 0.18, 3.0, 0.15, 1.3));   // wide halo
+  beam.add(cone(L * 0.09, 0.32, 2.8, 0.3, 1.7));  // body
+  beam.add(cone(L * 0.025, 0.3, 6.0, 0.1, 2.2));   // hot core near the lens
+  scene.add(beam);
+
+  const glow = (() => {
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const x = c.getContext('2d'); const g = x.createRadialGradient(64, 64, 0, 64, 64, 64);
+    g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.15, 'rgba(230,238,255,.6)'); g.addColorStop(0.45, 'rgba(190,210,255,.12)'); g.addColorStop(1, 'rgba(180,200,255,0)');
+    x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+    return new THREE.CanvasTexture(c);
+  })();
+  const glare = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+  glare.scale.set(0.45, 0.45, 1);
+  scene.add(glare);
+
+  /* ---------- grass, swaying ---------- */
+  const blades = small ? 40000 : 150000;
+  const bg = new THREE.BufferGeometry();
+  bg.setAttribute('position', new THREE.Float32BufferAttribute([-.5, 0, 0, .5, 0, 0, -.4, .35, 0, .4, .35, 0, -.22, .7, 0, .22, .7, 0, 0, 1, 0], 3));
+  bg.setIndex([0, 1, 2, 2, 1, 3, 2, 3, 4, 4, 3, 5, 4, 5, 6]);
+  const ig = new THREE.InstancedBufferGeometry().copy(bg);
+  ig.instanceCount = blades;
+  const off = new Float32Array(blades * 4), shp = new Float32Array(blades * 3);
+  for (let i = 0; i < blades; i++) {
+    const z = -1.5 + Math.pow(rand(), 0.8) * (camZ - 0.8);            // from just past the crest to near the camera
+    const half = (camZ - z) * tanHalf() * camera.aspect * 1.15 + 1;
+    const x = (rand() - 0.5) * 2 * half;
+    off[i * 4] = x; off[i * 4 + 1] = heightAt(x, z) - 0.02; off[i * 4 + 2] = z; off[i * 4 + 3] = rand() * 6.283;
+    const near = Math.max(0, (z - 3) / 8);
+    const crestShort = z < 4.5 ? 0.45 + 0.55 * Math.max(0, (z - 1) / 3.5) : 1;   // short turf where he stands
+    shp[i * 3] = 0.012 + rand() * 0.012 + near * 0.01;
+    shp[i * 3 + 1] = (0.06 + rand() * 0.1 + near * 0.07) * crestShort;
+    shp[i * 3 + 2] = rand();
+  }
+  ig.setAttribute('aOffset', new THREE.InstancedBufferAttribute(off, 4));
+  ig.setAttribute('aShape', new THREE.InstancedBufferAttribute(shp, 3));
+  const uLamp = { value: new THREE.Vector3() };
+  const grass = new THREE.Mesh(ig, new THREE.ShaderMaterial({
+    side: THREE.DoubleSide,
+    uniforms: { uTime, uLamp },
+    vertexShader: /* glsl */ `
+      attribute vec4 aOffset; attribute vec3 aShape;
+      uniform float uTime;
+      varying float vH; varying float vTint; varying vec3 vW;
+      void main() {
+        vec3 p = position;
+        p.x *= aShape.x; p.y *= aShape.y;
+        float gust = sin(uTime * .25 + aOffset.x * .05 - aOffset.z * .04) * .5 + .5;
+        float wind = sin(uTime * .7 + aOffset.x * .35 + aOffset.z * .2) * (.25 + gust * .35) + sin(uTime * 1.6 + aOffset.z * 1.1 + aOffset.x) * .05;
+        float lean = (fract(aOffset.w * 7.13) - .5) * .9;                 // each blade leans its own way
+        p.x += pow(position.y, 2.) * aShape.y * (.08 + wind * .06);
+        p.z += pow(position.y, 1.6) * aShape.y * lean;
+        float c = cos(aOffset.w), s = sin(aOffset.w);
+        p = vec3(c * p.x - s * p.z, p.y, s * p.x + c * p.z);
+        vec3 w = p + aOffset.xyz;
+        vH = position.y; vTint = aShape.z; vW = w;
+        gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uLamp; varying float vH; varying float vTint; varying vec3 vW;
+      ${NOISE}
+      void main() {
+        float pch = fbm3(vec3(vW.xz * .35, 2.));
+        vec3 base = mix(vec3(.022, .032, .015), vec3(.08, .095, .042), vTint * vTint) * (.5 + pch * 1.0);
+        base = mix(base, base * vec3(1.08, 1.04, .9), smoothstep(.6, .72, fbm3(vec3(vW.xz * .8, 9.))));   // dry tufts
+        float d = length(vW - uLamp);
+        float lamp = 1. / (1. + d * d * .3);
+        vec3 col = base * (.3 + vH * 1.3);
+        col += vec3(.7, .8, .95) * lamp * vH * .2;                // the flashlight's spill on the hilltop
+        col += vec3(.22, .3, .5) * pow(vH, 3.) * .05;              // night sky catching the tips
+        col += vec3(.05, .065, .07) * pow(vH, 4.) * vTint;           // some tips are pale and dry
+        float crest = smoothstep(3., -1., vW.z);                   // the crest catches more sky
+        col += vec3(.04, .05, .06) * crest * vH;
+        col *= mix(.12, 1., smoothstep(10., 2., vW.z));                  // near grass falls into deep shadow; only the crest around him is lit
+        float dew = step(.9965, fract(sin(dot(floor(vW.xz * 60.), vec2(12.99, 78.23))) * 43758.5)) * smoothstep(.6, .95, vH);
+        col += vec3(.6, .7, .85) * dew * (.15 + lamp * 1.2) * smoothstep(7., 0., vW.z);            // the foreground falls into shadow
+        gl_FragColor = vec4(col, 1.);
+      }`,
+  }));
+  grass.frustumCulled = false;
+  scene.add(grass);
+
+  /* ---------- finishing: bloom, grade, grain, vignette ---------- */
+  const composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera));
+  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), small ? 0.45 : 0.6, 0.3, 0.6);
+  composer.addPass(bloom);
+  const finish = new ShaderPass({
+    uniforms: { tDiffuse: { value: null }, uTime, uTexel: { value: new THREE.Vector2(1 / 1440, 1 / 900) }, uFocusY: { value: 0.3 } },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
+    fragmentShader: /* glsl */ `
+      uniform sampler2D tDiffuse; uniform float uTime; uniform vec2 uTexel; uniform float uFocusY; varying vec2 vUv;
+      float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233))) * 43758.5453); }
+      void main() {
+        vec4 c = texture2D(tDiffuse, vUv);
+        // shallow depth of field: the grass right in front of the lens falls out of focus
+        float blur = smoothstep(uFocusY - .02, uFocusY - .25, vUv.y) * 5.;
+        if (blur > .05) {
+          vec4 acc = c; float wsum = 1.;
+          for (int i = 0; i < 12; i++) {
+            float a = float(i) * 2.39996, r = sqrt(float(i) + .5) / 3.5;
+            acc += texture2D(tDiffuse, vUv + vec2(cos(a), sin(a)) * r * blur * uTexel); wsum += 1.;
+          }
+          c = acc / wsum;
+        }
+        float lum = dot(c.rgb, vec3(.2126, .7152, .0722));
+        c.rgb = mix(c.rgb, c.rgb * vec3(.92, 1.04, 1.04), 1. - smoothstep(.0, .25, lum));   // teal shadows
+        c.rgb = mix(vec3(lum), c.rgb, .9);
+        vec2 q = vUv - .5;
+        c.rgb *= 1. - q.x * q.x * .55;                                   // soft side vignette only: the sky runs clean to the top
+        c.rgb += (h(vUv * 1400. + fract(uTime * 7.)) - .5) * .012;
+        gl_FragColor = c;
+      }`,
+  });
+  composer.addPass(finish);
+  composer.addPass(new OutputPass());
+
+  const resize = () => {
+    const w = window.innerWidth, h = window.innerHeight;
+    renderer.setSize(w, h, false);
+    composer.setSize(w, h);
+    bloom.resolution.set(w * 0.5, h * 0.5);
+    finish.uniforms.uTexel.value.set(1 / (w * dpr), 1 / (h * dpr));
+    finish.uniforms.uFocusY.value = (FEET + 1) / 2 - 0.01;
+    camera.aspect = w / h;
+    applyLens();
+  };
+  resize();
+  window.addEventListener('resize', resize);
+
+  /* ---------- the light follows the pointer ---------- */
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const ndc = new THREE.Vector2(0.45, 0.6);
+  let lastMove = -1e9;
+  window.addEventListener('pointermove', (e) => {
+    ndc.set(e.clientX / window.innerWidth * 2 - 1, -(e.clientY / window.innerHeight * 2 - 1));
+    lastMove = performance.now();
+  });
+  const ray = new THREE.Raycaster();
+  const aimPoint = new THREE.Vector3();
+  const aim = beamDir.clone();
+  const up = new THREE.Vector3(0, 1, 0), tmp = new THREE.Vector3(), inv = new THREE.Quaternion(), tip = new THREE.Vector3();
+
+  return {
+    render(t, scroll = 0) {
+      uTime.value = reduce ? 0 : t;
+
+      if (performance.now() - lastMove > 4000) {        // idle: a slow, breathing sweep
+        ndc.set(-0.25 + Math.sin(t * 0.11) * 0.2, 0.75 + Math.sin(t * 0.07) * 0.12);
+      }
+      ray.setFromCamera(ndc, camera);
+      aimPoint.copy(ray.ray.origin).addScaledVector(ray.ray.direction, camZ + 30);   // near enough that the beam sweeps across the sky, not away from us
+      person.updateMatrixWorld(true);
+      tip.copy(tipLocal); fore.localToWorld(tip);
+      aim.copy(aimPoint).sub(tip).normalize();
+      if (aim.y < 0.18) { aim.y = 0.18; aim.normalize(); }   // always into the sky
+      beamDir.lerp(aim, reduce ? 1 : 0.05).normalize();
+
+      // He breathes and shifts his weight a little; arm and head follow the light.
+      const breath = reduce ? 0 : Math.sin(t * 0.9);
+      body.position.y = breath * 0.005;
+      body.scale.set(1 + breath * 0.006, 1, 1 + breath * 0.008);
+      person.rotation.z = reduce ? 0 : Math.sin(t * 0.21) * 0.01;
+      inv.copy(person.quaternion).invert();
+      tmp.copy(beamDir).applyQuaternion(inv); tmp.x *= -1;   // into his mirrored local space
+      upperDir.set(tmp.x * 0.6 + 0.32, tmp.y * 0.6 + 0.05, tmp.z * 0.6).normalize();   // elbow out to the side
+      arm.quaternion.setFromUnitVectors(up, upperDir);
+      fore.position.copy(arm.position).addScaledVector(upperDir, 0.3);
+      fore.quaternion.setFromUnitVectors(up, tmp);
+      head.rotation.x = 0.2 + Math.max(0, beamDir.y - 0.5) * 0.5;
+      head.rotation.y = Math.atan2(-tmp.x, -tmp.z) * 0.3;
+
+      person.updateMatrixWorld(true);
+      tip.copy(tipLocal); fore.localToWorld(tip);
+      beam.position.copy(tip);
+      beam.quaternion.setFromUnitVectors(up, beamDir);
+      glare.position.copy(tip).addScaledVector(beamDir, 0.03);
+      spill.position.copy(tip).addScaledVector(beamDir, -0.15);
+      uLamp.value.copy(tip);
+
+      // the sky turns
+      if (!reduce) {
+        skyQ.setFromAxisAngle(pole, t * 0.0035);
+        stars.quaternion.copy(skyQ);
+        skyQi.copy(skyQ).invert();
+        uRot.value.setFromMatrix4(rotM4.makeRotationFromQuaternion(skyQi));
+      }
+
+      composer.render();
+    },
+  };
+}
+
+// Merge simple geometries (position + normal only) into one.
+function mergeGeos(list) {
+  const parts = list.map((g) => (g.index ? g.toNonIndexed() : g));
+  let n = 0; parts.forEach((g) => { n += g.attributes.position.count; });
+  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3);
+  let o = 0;
+  parts.forEach((g) => {
+    pos.set(g.attributes.position.array, o * 3);
+    nor.set(g.attributes.normal.array, o * 3);
+    o += g.attributes.position.count;
+  });
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  return out;
+}
