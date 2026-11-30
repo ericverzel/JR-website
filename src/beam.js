@@ -569,7 +569,7 @@ export function createBeam(canvas) {
           float f = fbm3(q * 1.25 + w * (1.9 + uStir * .5) + vec3(0., -t * 1.4, 0.));
           // the outline itself ripples like smoke: sample his shape at a gently drifting offset
           vec2 suv = gl_FragCoord.xy / uScreen + (w.xy - .5) * uFig * .05 * vec2(1. / uAspect, 1.);
-          float g = near(suv, uFig * .03) * .5 + near(suv, uFig * .075) * .32 + near(suv, uFig * .16) * .18;
+          float g = near(suv, uFig * .04) * .3 + near(suv, uFig * .09) * .38 + near(suv, uFig * .18) * .32;   // soft, no hard rim
           float wisps = pow(1. - abs(f * 2. - 1.), 6.);              // thin bright filaments
           float haze = smoothstep(.35, .8, f);
           float warm = pow(1. - abs(fbm3(q * 2. + w * 2.4 + 9.) * 2. - 1.), 16.);
@@ -578,11 +578,11 @@ export function createBeam(canvas) {
           vec2 bd = normalize(uBeamDir.xy + vec2(1e-4));
           float lit = smoothstep(-.1, 1., dot(normalize(p + vec2(1e-4)), bd));
           float glow = 1. + lit * .7 + uStir * (.3 + lit * .4);
-          vec3 col = vec3(.24, .42, 1.) * g * (.32 + wisps * .9 + haze * .2) * glow + vec3(1., .42, .3) * warm * g * .3;
+          vec3 col = vec3(.24, .42, 1.) * g * (.1 + wisps * .75 + haze * .12) * glow + vec3(1., .42, .3) * warm * g * .25;   // mostly wisps, barely any solid glow
           col += vec3(.55, .65, .95) * g * wisps * (lit * .2 + uStir * .1);   // whiter where the light falls
           float edge = smoothstep(1., .85, max(abs(p.x), abs(p.y)));      // never shows the plane's edge
           edge *= mix(.3, 1., smoothstep(-.62, -.15, p.y));              // softer toward his feet, strongest around head and shoulders
-          gl_FragColor = vec4(col * edge * breath * 1.5 * uPower, 1.);
+          gl_FragColor = vec4(col * edge * breath * .8 * uPower, 1.);
         }`,
     }),
   );
