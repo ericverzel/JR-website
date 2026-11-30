@@ -6,6 +6,7 @@ import { createParticles } from './particles.js';
 import { setupAnnotations } from './annotations.js';
 import { createBeam } from './beam.js';
 import { createLoader } from './loader.js';
+import { touch } from './viewport.js';
 
 gsap.registerPlugin(ScrollTrigger, SplitText);
 
@@ -200,10 +201,14 @@ if (field) {
     // The night scene: fully visible at the top, gone by the end of the first screen.
     if (beam) {
       // The night scene scrolls away with the page, a little slower than the content (subtle parallax).
-      const off = sy * 0.85;
-      beamCanvas.style.transform = `translate3d(0, ${(-off).toFixed(1)}px, 0)`;
-      if (beamVeil) beamVeil.style.transform = beamCanvas.style.transform;
-      const beamVis = 1 - smooth(vh * 0.15, vh * 0.75, off);   // the whole night fades as it leaves, so no band of grass lingers
+      // Phones scroll on their own thread, ahead of any script, so there the scene is part of the
+      // page itself (see style.css) and scrolls natively with it, no parallax.
+      const off = touch ? sy : sy * 0.85;
+      if (!touch) {
+        beamCanvas.style.transform = `translate3d(0, ${(-off).toFixed(1)}px, 0)`;
+        if (beamVeil) beamVeil.style.transform = beamCanvas.style.transform;
+      }
+      const beamVis = 1 - (touch ? smooth(vh * 0.3, vh * 0.85, off) : smooth(vh * 0.15, vh * 0.75, off));   // the whole night fades as it leaves, so no band of grass lingers
       beamCanvas.style.opacity = beamVis.toFixed(3);
       if (beamVeil) beamVeil.style.opacity = beamVis > 0.001 ? '1' : '0';
       // The question scrolls with the page and fades on its way out.

@@ -719,6 +719,8 @@ body.is-loading .nav { opacity: 0; }
    bar sliding in and out never stretches them. */
 @media (pointer: coarse) {
   .beam-field, .field, .beam-veil { height: 100vh; height: 100lvh; bottom: auto; }
+  /* The night scene is part of the page on phones, so it scrolls natively with the hero. */
+  .beam-field, .beam-veil { position: absolute; top: 0; left: 0; width: 100%; will-change: auto; }
 }
 /* The name: two lines on a phone, larger, letters evenly tracked. */
 .preloader__name { gap: .45em; }
