@@ -12,15 +12,20 @@ export function createLoader(el, { reduceMotion }) {
   const text = el.dataset.text || '';
   el.setAttribute('aria-label', text);
   el.textContent = '';
-  const letters = [...text].map((ch) => {
-    const s = document.createElement('span');
-    s.setAttribute('aria-hidden', 'true');
-    if (ch === ' ') { s.className = 'ld ld--space'; s.textContent = ' '; el.append(s); return null; }
-    s.className = 'ld';
-    s.textContent = reduceMotion ? ch : glyph();
-    el.append(s);
-    return { el: s, ch, at: 0, swap: 0, real: reduceMotion };
-  }).filter(Boolean);
+  // One group per word, so on phones the name can stack on two lines.
+  const letters = text.split(' ').flatMap((word) => {
+    const group = document.createElement('span');
+    group.className = 'ld-word';
+    group.setAttribute('aria-hidden', 'true');
+    el.append(group);
+    return [...word].map((ch) => {
+      const s = document.createElement('span');
+      s.className = 'ld';
+      s.textContent = reduceMotion ? ch : glyph();
+      group.append(s);
+      return { el: s, ch, at: 0, swap: 0, real: reduceMotion };
+    });
+  });
 
   // Give each slot the width of its real letter, so the name is evenly spaced while the
   // signs flicker and doesn't shift when they settle.

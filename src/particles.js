@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { glyphAtlas, GRID } from './glyphs.js';
+import { stageSize, onStageResize } from './viewport.js';
 import { rng, figure, eye, ribbon, spiral, fingerprint, ring, wave, book } from './shapes.js';
 
 // Shape order must match the data-shape indices in index.html.
@@ -379,8 +380,10 @@ export function createParticles(canvas, { count, reduceMotion }) {
 
   // World units visible at z = 0, used to convert pixels <-> world.
   const view = { w: 1, h: 1 };
+  const stage = { w: 1, h: 1 };
   const resize = () => {
-    const w = window.innerWidth, h = window.innerHeight;
+    const { w, h } = stageSize();
+    stage.w = w; stage.h = h;
     renderer.setSize(w, h, false);
     target.setSize(Math.round(w * dpr), Math.round(h * dpr));
     glyphUniforms.uRes.value.set(Math.round(w * dpr), Math.round(h * dpr));
@@ -393,18 +396,18 @@ export function createParticles(canvas, { count, reduceMotion }) {
     view.w = view.h * camera.aspect;
   };
   resize();
-  window.addEventListener('resize', resize);
+  onStageResize(resize);
 
   const mouse = { x: 99, y: 99 };
   const light = { x: -9999, y: -9999, on: 0, target: 0 };
   window.addEventListener('pointermove', (e) => {
     if (e.pointerType === 'mouse') {
       light.x = e.clientX * dpr;
-      light.y = (window.innerHeight - e.clientY) * dpr;
+      light.y = (stage.h - e.clientY) * dpr;
       light.target = 1;
     }
-    mouse.x = (e.clientX / window.innerWidth - 0.5) * view.w;
-    mouse.y = -(e.clientY / window.innerHeight - 0.5) * view.h;
+    mouse.x = (e.clientX / stage.w - 0.5) * view.w;
+    mouse.y = -(e.clientY / stage.h - 0.5) * view.h;
   });
   document.addEventListener('pointerleave', () => { mouse.x = mouse.y = 99; light.target = 0; });
 
@@ -423,7 +426,7 @@ export function createParticles(canvas, { count, reduceMotion }) {
     [x, z] = [Math.cos(ry) * x + Math.sin(ry) * z, -Math.sin(ry) * x + Math.cos(ry) * z];
     const k = uniforms.uScale.value, o = uniforms.uOffset.value;
     v3.set(x * k + o.x, y * k + o.y, z * k + o.z).project(camera);
-    return { x: (v3.x * 0.5 + 0.5) * window.innerWidth, y: (-v3.y * 0.5 + 0.5) * window.innerHeight, front: z > 0 };
+    return { x: (v3.x * 0.5 + 0.5) * stage.w, y: (-v3.y * 0.5 + 0.5) * stage.h, front: z > 0 };
   };
 
   // Opacity and timing live on the glyph pass now; keep uniforms.uOpacity working.

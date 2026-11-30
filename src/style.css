@@ -211,10 +211,6 @@ main { position: relative; z-index: 1; }
   .scroll-cue { display: none; }
   .timer { margin-top: 0; }
   .idea { min-height: 120svh; }
-  .questions__pin { height: auto; padding: 96px var(--pad); display: flex; flex-direction: column; gap: 40px; }
-  .questions .label { position: static; }
-  .questions__lines { display: none; }
-  .q { position: static; width: auto; padding-left: 20px; border-left: 1px solid var(--ink); transform: none !important; }
   .teachers__list { grid-template-columns: 1fr; gap: 12px; }
   .practice { height: auto; min-height: 100svh; display: flex; flex-direction: column; align-items: stretch; gap: 48px; padding: 96px var(--pad); }
   .practice .label, .practice__copy, .timer__controls { position: static; transform: none; max-width: none; width: auto; }
@@ -717,3 +713,21 @@ body.is-loading .nav { opacity: 0; }
 
 /* The idea sequence is timed in main.js now, so words need no extra stagger delay. */
 .idea .w.is-on { transition-delay: 0s; }
+
+/* ---------- phones ---------- */
+/* Full-screen scenes are sized to the tallest viewport (see viewport.js), so the address
+   bar sliding in and out never stretches them. */
+@media (pointer: coarse) {
+  .beam-field, .field, .beam-veil { height: 100vh; height: 100lvh; bottom: auto; }
+}
+/* The name: two lines on a phone, larger, letters evenly tracked. */
+.preloader__name { gap: .45em; }
+.preloader__name .ld-word { display: flex; }
+@media (max-width: 720px) {
+  .preloader__name { flex-direction: column; align-items: center; gap: .12em; font-size: clamp(42px, 13.5vw, 62px); }
+  .preloader__center { gap: 34px; }
+  .preloader__pct b { font-size: 11px; }
+  /* Questions: one at a time, centred, drawn out of the strand like on desktop. */
+  .q { width: auto; max-width: calc(100vw - 2 * var(--pad)); }
+  .q__text { font-size: 30px; line-height: 1.12; text-align: center; text-wrap: balance; }
+}

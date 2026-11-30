@@ -4,6 +4,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { stageSize, onStageResize } from './viewport.js';
 
 // Hero, pure three.js (no images): a person on a grassy hilltop at night holds a
 // flashlight up toward the Milky Way. Layered misty ridges, broadleaf and pine
@@ -148,8 +149,9 @@ export function createBeam(canvas) {
   try {
     renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   } catch { return null; }
-  const small = window.innerWidth <= 720;
-  const portrait = window.innerWidth / window.innerHeight < 0.8;
+  const stage = stageSize();
+  const small = stage.w <= 720;
+  const portrait = stage.w / stage.h < 0.8;
   const dpr = Math.min(window.devicePixelRatio, 1.5);
   renderer.setPixelRatio(dpr);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -159,7 +161,7 @@ export function createBeam(canvas) {
   const scene = new THREE.Scene();
   const camZ = 17;
   const camY = heightAt(0, camZ) + 0.4;                      // very low, in the grass, looking up at him
-  const camera = new THREE.PerspectiveCamera(portrait ? 60 : 38, window.innerWidth / window.innerHeight, 0.1, 3000);
+  const camera = new THREE.PerspectiveCamera(portrait ? 60 : 38, stage.w / stage.h, 0.1, 3000);
   camera.position.set(0, camY, camZ);
   camera.lookAt(0, camY, -100);                              // level, like a photo
   // He stands in the middle of the frame.
@@ -719,7 +721,7 @@ export function createBeam(canvas) {
   composer.addPass(new OutputPass());
 
   const resize = () => {
-    const w = window.innerWidth, h = window.innerHeight;
+    const { w, h } = stageSize();
     renderer.setSize(w, h, false);
     composer.setSize(w, h);
     bloom.resolution.set(w * 0.5, h * 0.5);
@@ -729,16 +731,28 @@ export function createBeam(canvas) {
     applyLens();
   };
   resize();
-  window.addEventListener('resize', resize);
+  onStageResize(resize);
 
   /* ---------- the light follows the pointer ---------- */
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const ndc = new THREE.Vector2(0.45, 0.6);
   let lastMove = -1e9;
   window.addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'touch') return;
     ndc.set(e.clientX / window.innerWidth * 2 - 1, -(e.clientY / window.innerHeight * 2 - 1));
     lastMove = performance.now();
   });
+  // Phones: the light follows your finger, also while you scroll. Sideways it tracks the
+  // finger closely; its height stays up in the sky, so a scroll never drags it down.
+  const onTouch = (e) => {
+    const p = e.touches[0];
+    if (!p) return;
+    const x = p.clientX / window.innerWidth * 2 - 1;
+    ndc.set(Math.max(-0.95, Math.min(0.95, x * 1.1)), 0.45 + (1 - p.clientY / window.innerHeight) * 0.45);
+    lastMove = performance.now();
+  };
+  window.addEventListener('touchstart', onTouch, { passive: true });
+  window.addEventListener('touchmove', onTouch, { passive: true });
   const ray = new THREE.Raycaster();
   const aimPoint = new THREE.Vector3();
   const aim = beamDir.clone();

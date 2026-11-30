@@ -67,13 +67,13 @@ export function setupAnnotations({ section, field, reduceMotion, isSmall, dnaWei
   });
 
   if (!reduceMotion) {
-    gsap.matchMedia().add('(min-width: 721px)', () => {
+    (() => {
       items.forEach((it) => Object.assign(it.st, { line: 0, text: 0 }));
       // Each question gets a 1.2-long slot: grow (0–0.6), hold, then leave (0.85–1.2).
       const slot = 1.2;
       const tl = gsap.timeline({
         scrollTrigger: {
-          trigger: section, start: 'top top', end: '+=300%', pin: true, scrub: 1,
+          trigger: section, start: 'top top', end: '+=300%', pin: true, scrub: 1, anticipatePin: 1,
           onUpdate: (self) => {
             const n = Math.min(3, 1 + Math.floor(self.progress * 3));
             if (counter) counter.textContent = `0${n} / 03`;
@@ -90,33 +90,29 @@ export function setupAnnotations({ section, field, reduceMotion, isSmall, dnaWei
         }
       });
       tl.to({}, { duration: 0.5 }); // hold on the last question
-      return () => items.forEach((it) => Object.assign(it.st, { line: 1, text: 1 }));
-    });
+    })();
   }
 
   return {
     update() {
-      if (isSmall()) {
-        svg.style.opacity = '';
-        items.forEach(({ el, words }) => { el.style.opacity = ''; words.forEach((wd) => { wd.style.opacity = ''; wd.style.transform = ''; wd.style.filter = ''; }); });
-        return;
-      }
       const w = dnaWeight();
+      const phone = isSmall();
       svg.style.opacity = w.toFixed(3);
       const rect = pin.getBoundingClientRect();
       const vw = window.innerWidth;
       const pad = Math.max(20, vw * 0.03);
 
       items.forEach((it) => {
-        const p = field.dnaScreen(it.t, it.s);
+        // On a phone the strand runs past both edges of the screen: anchor nearer the middle.
+        const p = field.dnaScreen(phone ? it.t * 0.6 : it.t, it.s);
         const dx = p.x - rect.left;
         const dy = p.y - rect.top;
-        const edgeY = rect.height * (it.up ? 0.27 : 0.75);
+        const edgeY = rect.height * (phone ? (it.up ? 0.26 : 0.72) : (it.up ? 0.27 : 0.75));
         const lw = it.el.offsetWidth;
         const lh = it.el.offsetHeight;
 
-        // Label sits just past the line's elbow; eased so it glides rather than jitters.
-        const tx = clamp(dx - 24, pad, vw - lw - pad);
+        // Label sits just past the line's elbow (centred on phones); eased so it glides.
+        const tx = phone ? (vw - lw) / 2 : clamp(dx - 24, pad, vw - lw - pad);
         const ty = it.up ? edgeY - lh - 16 : edgeY + 16;
         it.x = it.x === null ? tx : it.x + (tx - it.x) * 0.12;
         it.y = it.y === null ? ty : it.y + (ty - it.y) * 0.12;
