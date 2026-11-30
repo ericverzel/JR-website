@@ -49,6 +49,7 @@ const heroEl = $('.hero');
 const beamVeil = $('.beam-veil');
 const ideaEl = $('.idea');
 const ideaWords = $$('.idea .w');
+ideaWords.forEach((w, k) => w.style.setProperty('--i', k));
 const ideaAside = $('.idea__aside');
 // Where the eye looks: the cursor, relative to the eye (upper middle of the screen).
 const look = { x: 0, y: 0, tx: 0, ty: 0 };
@@ -310,6 +311,34 @@ if (!reduceMotion) {
     // Written right after the loader lifts and the night scene appears.
     window.addEventListener('jr:intro', () => tl.play(), { once: true });
   })();
+
+  // Titles marked data-words arrive word by word, with a breath after each sentence;
+  // anything marked data-after-words in the same section follows once the words are in.
+  $$('[data-words]').forEach((el) => {
+    const label = el.textContent.trim();
+    const words = label.split(/\s+/);
+    let delay = 0;
+    el.setAttribute('aria-label', label);
+    el.innerHTML = '';
+    words.forEach((word, k) => {
+      const w = document.createElement('span');
+      w.className = 'w';
+      w.setAttribute('aria-hidden', 'true');
+      w.textContent = word;
+      w.style.transitionDelay = `${delay.toFixed(2)}s`;
+      el.append(w, k < words.length - 1 ? ' ' : '');
+      delay += /[.!?]$/.test(word) ? 0.85 : 0.16;   // a short pause after each sentence
+    });
+    const after = el.parentElement.querySelector('[data-after-words]');
+    if (after) after.style.transitionDelay = `${(delay + 0.3).toFixed(2)}s`;
+    ScrollTrigger.create({
+      trigger: el, start: 'top 80%', once: true,
+      onEnter: () => {
+        el.querySelectorAll('.w').forEach((w) => w.classList.add('is-on'));
+        after?.classList.add('is-on');
+      },
+    });
+  });
 
   // Supporting copy fades up in small groups.
   // Copy comes into focus from a soft blur, like eyes adjusting in the dark.

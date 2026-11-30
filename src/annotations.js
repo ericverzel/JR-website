@@ -19,6 +19,31 @@ export function setupAnnotations({ section, field, reduceMotion, isSmall, dnaWei
     return { update() {} };
   }
 
+  // Wrap every word of a question (keeping highlighted words inside their span) so the
+  // words can appear one after another.
+  const splitWords = (el) => {
+    const words = [];
+    const walk = (node) => {
+      [...node.childNodes].forEach((n) => {
+        if (n.nodeType === 3) {
+          const frag = document.createDocumentFragment();
+          n.textContent.split(/(\s+)/).forEach((part) => {
+            if (!part) return;
+            if (/^\s+$/.test(part)) { frag.append(part); return; }
+            const w = document.createElement('span');
+            w.className = 'qw';
+            w.textContent = part;
+            words.push(w);
+            frag.append(w);
+          });
+          n.replaceWith(frag);
+        } else if (n.nodeType === 1) walk(n);
+      });
+    };
+    walk(el);
+    return words;
+  };
+
   const items = qs.map((el) => {
     const g = document.createElementNS(NS, 'g');
     const path = document.createElementNS(NS, 'path');
@@ -33,7 +58,7 @@ export function setupAnnotations({ section, field, reduceMotion, isSmall, dnaWei
     g.append(path, halo, dot);
     svg.append(g);
     return {
-      el, path, halo, dot,
+      el, path, halo, dot, words: splitWords(el.querySelector('.q__text')),
       t: Number(el.dataset.t), s: Number(el.dataset.s), up: el.dataset.side === 'up',
       x: null, y: null,
       // line: 0..1 drawn, text: 0..1 revealed
@@ -73,7 +98,7 @@ export function setupAnnotations({ section, field, reduceMotion, isSmall, dnaWei
     update() {
       if (isSmall()) {
         svg.style.opacity = '';
-        items.forEach(({ el }) => { el.style.opacity = ''; el.style.clipPath = ''; });
+        items.forEach(({ el, words }) => { el.style.opacity = ''; words.forEach((wd) => { wd.style.opacity = ''; wd.style.transform = ''; wd.style.filter = ''; }); });
         return;
       }
       const w = dnaWeight();
@@ -108,8 +133,15 @@ export function setupAnnotations({ section, field, reduceMotion, isSmall, dnaWei
         it.halo.setAttribute('r', String(6 + 6 * on));
 
         it.path.style.opacity = String(0.7 * clamp(it.st.line * 3, 0, 1));
-        it.el.style.opacity = String(clamp(it.st.text * 2, 0, 1) * w);
-        it.el.style.clipPath = `inset(-10% ${((1 - it.st.text) * 100).toFixed(1)}% -10% 0)`;
+        it.el.style.opacity = String(w);
+        // Words arrive one after another as the question is written in.
+        const n = it.words.length;
+        it.words.forEach((word, k) => {
+          const a = clamp(it.st.text * (n + 1.5) - k, 0, 1);
+          word.style.opacity = a.toFixed(3);
+          word.style.transform = `translateY(${((1 - a) * 0.3).toFixed(3)}em)`;
+          word.style.filter = a < 1 ? `blur(${((1 - a) * 6).toFixed(1)}px)` : '';
+        });
       });
     },
   };
