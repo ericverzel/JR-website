@@ -527,6 +527,40 @@ export function createBeam(canvas) {
   const upperDir = new THREE.Vector3();
 
   const uPower = { value: 1 };   // the flashlight: 0 = off (while the page loads), 1 = on
+
+  /* ---------- a quiet aura around him: slow, flowing wisps of light, mostly cool blue with a
+     few faint warm filaments, sitting just behind his silhouette ---------- */
+  const aura = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.4, 3.8),
+    new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      uniforms: { uTime, uPower },
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+      fragmentShader: /* glsl */ `
+        uniform float uTime, uPower; varying vec2 vUv;
+        ${NOISE}
+        void main() {
+          vec2 p = vUv * 2. - 1.;
+          float r = length(p * vec2(1., .86));
+          // strongest around his body, thinning to nothing at the edge
+          float mask = smoothstep(1., .3, r);
+          float t = uTime * .05;
+          vec3 q = vec3(p * 1.55, t);
+          // domain-warped noise makes the wisps fold and flow like smoke
+          vec3 w = vec3(fbm3(q + vec3(0., t * .8, 0.)), fbm3(q + vec3(5.2, 1.3, t)), 0.);
+          float f = fbm3(q * 1.25 + w * 1.9 + vec3(0., -t * 1.4, 0.));
+          float wisps = pow(1. - abs(f * 2. - 1.), 7.);              // thin bright filaments
+          float haze = smoothstep(.4, .78, f);
+          float warm = pow(1. - abs(fbm3(q * 2. + w * 2.4 + 9.) * 2. - 1.), 16.);
+          float breath = .82 + .18 * sin(uTime * .35);
+          vec3 col = vec3(.24, .42, 1.) * (wisps * .55 + haze * .07) + vec3(1., .42, .3) * warm * .22;
+          gl_FragColor = vec4(col * mask * breath * .55 * uPower, 1.);
+        }`,
+    }),
+  );
+  aura.position.set(person.position.x, person.position.y + 1.02, person.position.z - 0.35);
+  aura.renderOrder = 1;
+  scene.add(aura);
   const spill = new THREE.PointLight(0xe4ecff, 5, 7, 2);   // the flashlight lights his hair, shoulders and the grass
   scene.add(spill);
 

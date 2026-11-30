@@ -52,6 +52,8 @@ const ideaEl = $('.idea');
 const ideaWords = $$('.idea .w');
 ideaWords.forEach((w, k) => w.style.setProperty('--i', k));
 const ideaAside = $('.idea__aside');
+const ideaPin = $('.idea__pin');
+let ideaStart = -1;   // when the idea sequence began playing (gsap time), -1 = not yet
 // Where the eye looks: the cursor, relative to the eye (upper middle of the screen).
 const look = { x: 0, y: 0, tx: 0, ty: 0 };
 window.addEventListener('pointermove', (e) => {
@@ -160,14 +162,21 @@ if (field) {
     } else {
       // Progress through the pinned idea section: 0 when it reaches the top of the screen.
       const ip = ideaEl ? (sy - ideaEl.offsetTop) / Math.max(1, ideaEl.offsetHeight - vh) : 0;
-      u.uFall.value = 1 - smooth(-0.55, 0.12, ip);
-      u.uEyeGrow.value = smooth(-0.1, 0.3, ip);
+      u.uFall.value = 1 - smooth(-0.55, 0, ip);
+      // Once you land on the section, the rest plays by itself, no more scrolling needed:
+      // the words arrive one by one, the eye opens, "and choose." follows, then the aside.
+      // Scrolling back up to the hero resets it so it can play again.
+      if (ip > -0.06 && ideaStart < 0) ideaStart = time;
+      if (ip < -0.5) ideaStart = -1;
+      const it = ideaStart < 0 ? -1 : time - ideaStart;
+      u.uEyeGrow.value = Math.max(smooth(-0.3, 0, ip), it >= 0 ? 1 : 0);
       const blinkPhase = (time % 7) / 7;
       const blink = blinkPhase > 0.96 ? Math.sin((blinkPhase - 0.96) / 0.04 * Math.PI) : 0;
-      u.uEye.value = smooth(0.32, 0.46, ip) * (1 - blink * 0.92);
-      // The words, one by one; "and choose." once the eye is open; then the aside.
-      ideaWords.forEach((w, k) => w.classList.toggle('is-on', ip > (k < 5 ? -0.08 + k * 0.07 : 0.47)));
-      ideaAside?.classList.toggle('is-on', ip > 0.55);
+      u.uEye.value = (it < 0 ? 0 : smooth(1.7, 2.8, it)) * (1 - blink * 0.92);
+      ideaWords.forEach((w, k) => w.classList.toggle('is-on', it >= (k < 5 ? 0.15 + k * 0.3 : 2.9)));
+      ideaAside?.classList.toggle('is-on', it >= 3.7);
+      // As the eye starts turning into the DNA, its words leave too.
+      if (ideaPin) ideaPin.style.opacity = (1 - smooth(1.04, 1.3, cur.p)).toFixed(3);
       look.x += (look.tx - look.x) * 0.08; look.y += (look.ty - look.y) * 0.08;   // a little lag, like a real eye
       u.uLook.value.set(look.x, look.y);
     }
@@ -245,10 +254,10 @@ if (reduceMotion) {
   preloader.remove();
   finishLoading();
 } else {
-  // The page opens on the night sky itself, his flashlight off; the glyph light opens over it
-  // as the page loads (see loader.js).
+  // The page opens on the night sky, his flashlight off; his name resolves out of ancient
+  // signs as the page loads (see loader.js).
   beam?.setPower(0);
-  const loader = createLoader($('.preloader__glyphs'), { reduceMotion });
+  const loader = createLoader($('.preloader__name'), { reduceMotion });
   const pctEl = $('.preloader__pct b');
   const progress = { v: 0 };
   const counting = gsap.to(progress, {
@@ -259,13 +268,14 @@ if (reduceMotion) {
   // Wait for fonts, but never hold the intro more than ~half a second past the count.
   const fontsOrTimeout = Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 2300))]);
   Promise.all([fontsOrTimeout, counting.then()]).then(() => {
-    // No wipe: the signs drift up and fade while the dark lifts straight into the night sky.
+    // The name holds, then its letters turn back into signs and rise away while the dark
+    // lifts off the land and his flashlight switches on.
     loader.finish().then(() => preloader.remove());
     gsap.timeline()
-      .to('.preloader__pct', { opacity: 0, filter: 'blur(8px)', scale: 1.06, duration: 0.8, ease: 'power2.in' })
-      .to(preloader, { opacity: 0, duration: 1.6, ease: 'power2.inOut' }, 0.9)
-      .to({ p: 0 }, { p: 1, duration: 1.6, ease: 'power2.inOut', onUpdate() { beam?.setPower(this.targets()[0].p); } }, 1.5)
-      .add(finishLoading, 1.3)
+      .to('.preloader__pct', { opacity: 0, duration: 0.6, ease: 'power2.in' }, 0.2)
+      .to(preloader, { opacity: 0, duration: 1.6, ease: 'power2.inOut' }, 1.3)
+      .to({ p: 0 }, { p: 1, duration: 1.6, ease: 'power2.inOut', onUpdate() { beam?.setPower(this.targets()[0].p); } }, 1.8)
+      .add(finishLoading, 1.6)
       .to(field ? field.uniforms.uIntro : {}, { value: 1, duration: 3.2, ease: 'power2.out' }, '-=0.9')
       .add(() => window.dispatchEvent(new Event('jr:intro')), '<0.6')
       .from(['.hero__name', '.hero__tag'], { opacity: 0, y: 10, filter: 'blur(6px)', duration: 2, ease: 'power2.out', stagger: 0.25, clearProps: 'filter' }, '<0.4')

@@ -691,3 +691,29 @@ body::after { background: radial-gradient(130% 100% at 50% 50%, transparent 70%,
 
 /* While loading, only the sky, the signs and the count: the logo arrives with the hero. */
 body.is-loading .nav { opacity: 0; }
+
+/* Loading, final: the name, centred and clear, resolving out of ancient signs; a small count
+   beneath it. The night sky shows faintly behind; the land stays dark. */
+.preloader { background: linear-gradient(to bottom, rgba(8,8,10,.55) 0%, rgba(8,8,10,.6) 45%, rgba(8,8,10,.94) 62%, var(--bg) 70%); }
+.preloader__center { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 26px; }
+.preloader__name { display: flex; font-family: var(--serif); font-weight: 400; font-size: clamp(30px, 4.2vw, 64px); line-height: 1; text-transform: uppercase; color: var(--ink); white-space: nowrap; }
+.preloader__name .ld { display: inline-block; width: .86em; text-align: center; opacity: .5; color: #b8b2a8;
+  font-family: "Noto Naskh Arabic", "Geeza Pro", "Noto Sans Old Persian", serif; font-size: .78em; line-height: 1.28;
+  transition: opacity .7s ease, transform 1.1s cubic-bezier(.2,.7,.2,1), filter .9s ease, color .7s ease; }
+.preloader__name .ld--space { width: .45em; }
+.preloader__name .ld.is-real { opacity: 1; color: var(--ink); font-family: var(--serif); font-size: 1em; line-height: 1; animation: ld-settle .9s cubic-bezier(.2,.7,.2,1); }
+.preloader__name .ld.is-out { opacity: 0; transform: translateY(-28px); filter: blur(6px); }
+@keyframes ld-settle { from { filter: blur(8px); opacity: .3; transform: translateY(.12em); } to { filter: blur(0); opacity: 1; transform: none; } }
+.preloader__pct { position: static; transform: none; display: flex; align-items: baseline; gap: .1em; text-shadow: none; }
+.preloader__pct b { font-family: var(--sans); font-weight: 400; font-size: 12px; letter-spacing: .24em; color: var(--muted); min-width: 3ch; text-align: right; font-variant-numeric: tabular-nums; }
+.preloader__pct i { font-family: var(--sans); font-style: normal; font-size: 10px; margin: 0; color: var(--gold); }
+
+/* Loading stays dark: the hero appears only once the page is ready. */
+.preloader { background: var(--bg); }
+.preloader__name .ld { width: auto; overflow: visible; }
+
+/* The name sits in the centred column (not the earlier absolute, delayed fade-in). */
+.preloader .preloader__name { position: static; transform: none; opacity: 1; animation: none; letter-spacing: normal; padding-left: 0; text-shadow: none; }
+
+/* The idea sequence is timed in main.js now, so words need no extra stagger delay. */
+.idea .w.is-on { transition-delay: 0s; }

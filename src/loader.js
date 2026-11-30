@@ -1,87 +1,73 @@
 import { PERSIAN, CUNEIFORM } from './glyphs.js';
 
-// The loading screen: a quiet field of Persian letters and Old Persian cuneiform.
-// As the page loads, a soft light opens from the centre and the signs inside it
-// surface, slowly changing, like an inscription being read in the dark. When the
-// page is ready the signs drift upward and fade, becoming the stars of the hero.
+// The loading screen's name: "Justin Rezvani" written in ancient signs that flicker
+// (Persian letters and Old Persian cuneiform). As the page loads, each sign settles into
+// its real letter, in a scattered order, until the name reads clearly. When the page is
+// ready, the letters turn back into signs one by one and rise away.
 
 const GLYPHS = [...PERSIAN, ...CUNEIFORM];
-const FONT = '"Noto Naskh Arabic", "Geeza Pro", "Noto Sans Old Persian", serif';
-const hash = (n) => { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.floor(s); };
-const smooth = (a, b, t) => { t = Math.min(1, Math.max(0, (t - a) / (b - a))); return t * t * (3 - 2 * t); };
+const glyph = () => GLYPHS[(Math.random() * GLYPHS.length) | 0];
 
-export function createLoader(canvas, { reduceMotion }) {
-  const ctx = canvas.getContext('2d');
-  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-  let w = 0, h = 0, cell = 0, cols = 0, rows = 0, cells = [];
-  let progress = 0, shown = 0, leaving = 0, leaveStart = 0, raf = 0, done = null;
-  const start = performance.now();
+export function createLoader(el, { reduceMotion }) {
+  const text = el.dataset.text || '';
+  el.setAttribute('aria-label', text);
+  el.textContent = '';
+  const letters = [...text].map((ch) => {
+    const s = document.createElement('span');
+    s.setAttribute('aria-hidden', 'true');
+    if (ch === ' ') { s.className = 'ld ld--space'; s.textContent = ' '; el.append(s); return null; }
+    s.className = 'ld';
+    s.textContent = reduceMotion ? ch : glyph();
+    el.append(s);
+    return { el: s, ch, at: 0, swap: 0, real: reduceMotion };
+  }).filter(Boolean);
 
-  const resize = () => {
-    w = window.innerWidth; h = window.innerHeight;
-    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    cell = w <= 720 ? 15 : 18;
-    cols = Math.ceil(w / cell) + 1; rows = Math.ceil(h / cell) + 1;
-    cells = [];
-    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
-      const i = y * cols + x;
-      cells.push({ x: x * cell + cell / 2, y: y * cell + cell / 2, a: hash(i + 1), b: hash(i * 3.7 + 9), c: hash(i * 7.3 + 2) });
-    }
+  // Give each slot the width of its real letter, so the name is evenly spaced while the
+  // signs flicker and doesn't shift when they settle.
+  const fit = () => {
+    const cs = getComputedStyle(el);
+    const ctx = document.createElement('canvas').getContext('2d');
+    ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    const track = parseFloat(cs.fontSize) * 0.14;
+    letters.forEach((l) => { l.el.style.width = `${(ctx.measureText(l.ch.toUpperCase()).width + track).toFixed(1)}px`; });
   };
-  resize();
-  window.addEventListener('resize', resize);
+  fit();
+  document.fonts?.ready.then(fit);
 
-  const frame = (now) => {
-    const t = (now - start) / 1000;
-    shown += (progress - shown) * 0.06;                           // the light opens smoothly, never in jumps
-    const lv = leaving ? Math.min(1, (now - leaveStart) / 2600) : 0;
-    const maxR = Math.hypot(w / 2, h / 2);
-    const waveR = lv * maxR * 1.6;                                  // the wave's front, moving outward
-    ctx.clearRect(0, 0, w, h);
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.font = `${Math.round(cell * 0.62)}px ${FONT}`;
-    const cx = w / 2, cy = h / 2;
-    const reach = Math.hypot(cx, cy) * (0.12 + shown * 0.95);    // radius of the light
-    for (const c of cells) {
-      const d = Math.hypot(c.x - cx, (c.y - cy) * 1.15);
-      // Inside the light, fading toward its edge; the centre stays a little quieter so the percentage reads.
-      let a = smooth(reach, reach * 0.55, d) * (0.35 + 0.65 * smooth(40, 220, d));
-      if (a < 0.01 && !leaving) continue;
-      if (c.a > 0.42) a *= 0.15;   // the extra signs only show as the wave passes
-      // Each sign breathes on its own slow rhythm; only some cells hold a sign at all.
-      if (c.a > 0.42 && !leaving) continue;
-      a *= 0.22 + 0.5 * (0.5 + 0.5 * Math.sin(t * (0.5 + c.b * 0.9) + c.c * 40));
-      // Ready: a wave ripples out from the centre. As it passes, each sign flares and flickers
-      // through new characters, then rises and fades, like stars settling into the night sky.
-      let y = c.y, flare = 0, speed = 0.15 + c.b * 0.35;
-      if (lv) {
-        const front = waveR - d;
-        flare = Math.max(0, 1 - Math.abs(front) / 90);
-        const gone = smooth(0, 260 + c.c * 200, front);
-        a = Math.max(a, flare * 0.9) * (1 - gone);
-        y -= gone * (24 + c.c * 50);
-        speed += flare * 14;
-        if (a < 0.01) continue;
+  // Each letter settles at its own moment, in a scattered order.
+  const order = letters.map((_, i) => i).sort(() => Math.random() - 0.5);
+  order.forEach((i, k) => { letters[i].at = 0.1 + (k / letters.length) * 0.82; });
+
+  let progress = 0, raf = 0, leaveStart = 0, done = null;
+
+  const tick = (now) => {
+    letters.forEach((l, k) => {
+      const out = leaveStart && now > leaveStart + k * 60;
+      if (out) {
+        if (l.real) { l.real = false; l.el.classList.remove('is-real'); l.el.classList.add('is-out'); }
+      } else if (!l.real && progress >= l.at) {
+        l.real = true;
+        l.el.textContent = l.ch;
+        l.el.classList.add('is-real');
+        return;
       }
-      const idx = Math.floor(c.a * 997 + t * speed) % GLYPHS.length;  // swaps every few seconds; fast as the wave passes
-      const ring = smooth(reach * 0.75, reach * 0.95, d) * (1 - lv); // the front of the light carries a little red
-      ctx.fillStyle = (ring > 0.3 && c.c > 0.86) || (flare > 0.5 && c.c > 0.8) ? `rgba(214, 69, 58, ${a.toFixed(3)})` : `rgba(242, 237, 228, ${a.toFixed(3)})`;
-      ctx.fillText(GLYPHS[idx], c.x, y);
-    }
-    if (lv >= 1) { done?.(); return; }
-    raf = requestAnimationFrame(frame);
+      if (!l.real && now > l.swap) {                // a sign flickers to the next one
+        l.el.textContent = glyph();
+        l.swap = now + 70 + Math.random() * 110;
+      }
+    });
+    if (leaveStart && now > leaveStart + letters.length * 60 + 1200) { done?.(); return; }
+    raf = requestAnimationFrame(tick);
   };
-  if (!reduceMotion) raf = requestAnimationFrame(frame);
+  if (!reduceMotion) raf = requestAnimationFrame(tick);
 
   return {
     setProgress(p) { progress = Math.min(1, Math.max(0, p)); },
-    // Resolves once the signs have drifted away.
+    // Resolves once every letter has turned back into a sign and risen away.
     finish() {
       if (reduceMotion) return Promise.resolve();
-      leaving = 1; leaveStart = performance.now();
-      return new Promise((resolve) => { done = () => { cancelAnimationFrame(raf); window.removeEventListener('resize', resize); resolve(); }; });
+      leaveStart = performance.now() + 450;           // hold the finished name for a breath
+      return new Promise((resolve) => { done = () => { cancelAnimationFrame(raf); resolve(); }; });
     },
   };
 }
