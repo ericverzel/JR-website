@@ -658,3 +658,29 @@ body::after { background: radial-gradient(130% 100% at 50% 50%, transparent 70%,
 
 /* The mark alone, centred at the top. */
 .nav { justify-content: center; }
+
+/* Loading screen: a field of ancient signs under a slowly opening light (loader.js), the name at its
+   centre. It dissolves into the night sky instead of wiping away. */
+.preloader { display: block; padding: 0; background: var(--bg); clip-path: none; }
+.preloader::before, .preloader::after { display: none !important; }
+.preloader__glyphs { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.preloader__name {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  font-family: var(--serif); font-size: 13px; letter-spacing: .5em; text-transform: uppercase; white-space: nowrap;
+  color: var(--ink); padding-left: .5em; text-shadow: 0 0 18px var(--bg), 0 0 6px var(--bg);
+  opacity: 0; animation: preloader-name 2.2s .4s cubic-bezier(.2,.7,.2,1) forwards;
+}
+@keyframes preloader-name { from { opacity: 0; letter-spacing: .8em; filter: blur(6px); } to { opacity: .9; letter-spacing: .5em; filter: blur(0); } }
+/* Hero: lighter, lower shading so the figure and the grass stay visible; it only darkens
+   right behind the words and at the very foot of the scene. */
+.hero::after { height: 45%; background: radial-gradient(40% 42% at 50% 72%, rgba(2,3,8,.62) 0%, rgba(2,3,8,.3) 50%, rgba(2,3,8,0) 100%); }
+.beam-veil { background: linear-gradient(to bottom, rgba(8,8,10,0) 68%, rgba(8,8,10,.45) 82%, rgba(8,8,10,.85) 93%, var(--bg) 100%); }
+
+/* Loader percentage: quiet, centred, in the carved serif; the % in red. */
+.preloader__pct {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  display: flex; align-items: flex-start; gap: .08em; color: var(--ink);
+  font-family: var(--serif); font-weight: 400; line-height: 1; text-shadow: 0 0 24px var(--bg), 0 0 8px var(--bg);
+}
+.preloader__pct b { font-weight: 400; font-size: clamp(44px, 5vw, 76px); letter-spacing: .02em; font-variant-numeric: tabular-nums; min-width: 2.2ch; text-align: right; }
+.preloader__pct i { font-style: normal; font-size: clamp(14px, 1.4vw, 20px); color: var(--gold); margin-top: .5em; }

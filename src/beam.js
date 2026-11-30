@@ -45,8 +45,9 @@ const heightAt = (x, z) => {
 /* ---------------- silhouettes drawn in code (canvas), used as cut-out cards ---------------- */
 // R channel = a little inner detail (leaf clumps catch a hint of sky), A = the shape.
 function broadleafTexture(seed) {
-  // An oak-like crown: dozens of lumpy lobes of tiny leaves over an irregular dome,
-  // gaps showing a few branches, a short trunk.
+  // An oak-like crown seen against the night: a solid dark mass with a fine, leafy edge.
+  // Built from many small clumps (so the outline is ragged, not bubbly) over a solid core
+  // (so nothing behind it shows through).
   const r = rng(seed);
   const W = 512, H = 640;
   const c = document.createElement('canvas'); c.width = W * 2; c.height = H * 2;
@@ -62,69 +63,80 @@ function broadleafTexture(seed) {
     if (d > 0) for (let i = 0; i < 2; i++) limb(ex, ey, ang + (i ? 1 : -1) * (0.35 + r() * 0.4), len * 0.7, w * 0.62, d - 1);
   };
   limb(cx + (r() - 0.5) * 16, H, -Math.PI / 2 + (r() - 0.5) * 0.1, H * 0.3, W * 0.055, 4);
-  // lobes
-  const lobes = [];
-  for (let i = 0; i < 46; i++) {
-    const a = r() * Math.PI * 2, d = Math.pow(r(), 0.6);
-    const lx = cx + Math.cos(a) * rx * d * (0.85 + 0.15 * Math.sin(a * 3 + seed));
-    let ly = cy + Math.sin(a) * ry * d;
-    if (ly > cy + ry * 0.55) ly -= ry * 0.3;               // flatter underside
-    lobes.push([lx, ly, (0.16 + r() * 0.12) * W * (1 - d * 0.35)]);
+  // the crown's outline: an irregular dome, flatter underneath
+  const edge = (a) => 0.82 + 0.1 * Math.sin(a * 3 + seed) + 0.06 * Math.sin(a * 7 + seed * 2) + 0.04 * Math.sin(a * 13 + seed * 5);
+  const inside = (px, py) => {
+    const dx = (px - cx) / rx, dy = (py - cy) / (py > cy ? ry * 0.75 : ry);
+    return Math.hypot(dx, dy) / edge(Math.atan2(dy, dx));
+  };
+  // solid core
+  x.fillStyle = 'rgb(88,88,88)';
+  x.beginPath();
+  for (let i = 0; i <= 160; i++) {
+    const a = (i / 160) * Math.PI * 2, k = edge(a) * 0.9;
+    const px = cx + Math.cos(a) * rx * k, py = cy + Math.sin(a) * (Math.sin(a) > 0 ? ry * 0.75 : ry) * k;
+    i ? x.lineTo(px, py) : x.moveTo(px, py);
   }
-  for (const [lx, ly, R] of lobes) {
-    const n = (R * R) / 4.5 | 0;
-    for (let i = 0; i < n; i++) {
-      const a = r() * Math.PI * 2, rr = Math.pow(r(), 0.75) * R;
-      const px = lx + Math.cos(a) * rr, py = ly + Math.sin(a) * rr * 0.9;
-      // leaves near a lobe's top catch a little sky
-      const v = Math.min(255, 110 + ((ly - py) / R) * 80 + r() * 70) | 0;
+  x.fill();
+  // many small leaf clumps, densest toward the edge, a few spilling just past it
+  for (let i = 0; i < 900; i++) {
+    const a = r() * Math.PI * 2, d = Math.pow(r(), 0.35) * 1.04;
+    const k = edge(a) * d;
+    const lx = cx + Math.cos(a) * rx * k, ly = cy + Math.sin(a) * (Math.sin(a) > 0 ? ry * 0.75 : ry) * k;
+    const R = 5 + r() * 9;
+    const n = 14 + (R * 1.6 | 0);
+    for (let j = 0; j < n; j++) {
+      const b = r() * Math.PI * 2, rr = Math.sqrt(r()) * R;
+      const px = lx + Math.cos(b) * rr, py = ly + Math.sin(b) * rr * 0.85;
+      if (inside(px, py) > 1.08) continue;
+      const v = Math.min(255, 105 + ((ly - py) / R) * 55 + r() * 80) | 0;   // tops of clumps catch a little sky
       x.fillStyle = `rgb(${v},${v},${v})`;
-      x.beginPath(); x.arc(px, py, 0.9 + r() * 2.2, 0, Math.PI * 2); x.fill();
+      x.beginPath(); x.arc(px, py, 0.7 + r() * 1.4, 0, Math.PI * 2); x.fill();
     }
   }
-  // a few holes in the crown
-  x.globalCompositeOperation = 'destination-out';
-  for (let i = 0; i < 9; i++) {
-    const a = r() * Math.PI * 2, d = 0.35 + r() * 0.45;
-    const hx = cx + Math.cos(a) * rx * d, hy = cy + Math.sin(a) * ry * d;
-    for (let k = 0; k < 40; k++) { x.beginPath(); x.arc(hx + (r() - 0.5) * 26, hy + (r() - 0.5) * 18, 1 + r() * 3, 0, Math.PI * 2); x.fill(); }
-  }
-  x.globalCompositeOperation = 'source-over';
   return c;
 }
 
 function pineTexture(seed) {
-  // A spruce: a ragged cone of drooping boughs heavy with needles.
+  // A spruce against the night: a solid dark cone, its outline broken by drooping boughs
+  // and hanging needles, so it reads as one dense silhouette with a ragged edge.
   const r = rng(seed);
   const W = 384, H = 768;
   const c = document.createElement('canvas'); c.width = W * 2; c.height = H * 2;
   const x = c.getContext('2d'); x.scale(2, 2);
   x.lineCap = 'round';
   const cx = W / 2 + (r() - 0.5) * 8;
-  x.strokeStyle = 'rgb(70,70,70)'; x.lineWidth = W * 0.025;
-  x.beginPath(); x.moveTo(cx, H); x.lineTo(cx, H * 0.02); x.stroke();
   const phase = r() * 6;
-  for (let y = H * 0.97; y > H * 0.02; y -= 2.2) {
+  const widthAt = (t) => W * 0.48 * Math.pow(1 - t, 0.9) * (0.78 + 0.22 * Math.abs(Math.sin(t * 26 + phase + Math.sin(t * 7) * 0.8))) * Math.min(1, Math.max(0, (t - 0.02) / 0.06));
+  // trunk
+  x.strokeStyle = 'rgb(70,70,70)'; x.lineWidth = W * 0.03;
+  x.beginPath(); x.moveTo(cx, H); x.lineTo(cx, H * 0.02); x.stroke();
+  // solid core of the cone
+  x.fillStyle = 'rgb(84,84,84)';
+  x.beginPath();
+  x.moveTo(cx, H * 0.02);
+  for (let y = H * 0.02; y <= H * 0.95; y += 4) x.lineTo(cx + widthAt(1 - y / H) * (0.55 + r() * 0.1), y);
+  for (let y = H * 0.95; y >= H * 0.02; y -= 4) x.lineTo(cx - widthAt(1 - y / H) * (0.55 + r() * 0.1), y);
+  x.closePath(); x.fill();
+  // boughs and needles on top, breaking up the edge
+  for (let y = H * 0.97; y > H * 0.02; y -= 1.8) {
     const t = 1 - y / H;
-    const tier = 0.72 + 0.28 * Math.abs(Math.sin(t * 26 + phase + Math.sin(t * 7) * 0.8));
-    const w = W * 0.48 * Math.pow(1 - t, 0.9) * tier * Math.min(1, (t - 0.02) / 0.06);
+    const w = widthAt(t);
     if (w <= 1) continue;
     for (const side of [-1, 1]) {
-      if (r() < 0.12) continue;                              // the odd gap
-      const len = w * (0.45 + 0.55 * Math.pow(r(), 0.6));
-      const droop = 0.18 + r() * 0.25;
+      const len = w * (0.6 + 0.4 * Math.pow(r(), 0.6));
+      const droop = 0.15 + r() * 0.22;
       const ex = cx + side * len, ey = y + len * droop;
-      const v = 100 + (r() * 110) | 0;
+      const v = 95 + (r() * 100) | 0;
       x.strokeStyle = `rgb(${v},${v},${v})`;
-      x.lineWidth = 1.2 + r() * 1.6;
+      x.lineWidth = 2 + r() * 2.4;
       x.beginPath(); x.moveTo(cx, y); x.quadraticCurveTo(cx + side * len * 0.6, y - 2, ex, ey); x.stroke();
-      // needles hanging off the bough
-      const tufts = 2 + (len / 14 | 0);
+      const tufts = 3 + (len / 10 | 0);
       for (let k = 0; k < tufts; k++) {
-        const f = 0.3 + r() * 0.7;
+        const f = 0.45 + r() * 0.55;
         const nx = cx + side * len * f, ny = y + (ey - y) * f * f;
-        x.lineWidth = 0.7 + r() * 0.9;
-        x.beginPath(); x.moveTo(nx, ny); x.lineTo(nx + side * (r() * 5), ny + 3 + r() * 9); x.stroke();
+        x.lineWidth = 1 + r() * 1.2;
+        x.beginPath(); x.moveTo(nx, ny); x.lineTo(nx + side * (r() * 5), ny + 3 + r() * 8); x.stroke();
       }
     }
   }
@@ -200,9 +212,15 @@ export function createBeam(canvas) {
         void main() {
           vec3 d = normalize(vDir);
           float el = d.y;
-          vec3 top = vec3(.0026, .0052, .0115);
-          vec3 hor = vec3(.022, .034, .068);
-          vec3 col = mix(hor, top, pow(smoothstep(-.03, .42, el), .42));
+          // A real night sky is never one colour: deep blue overhead, a richer blue below it,
+          // violet toward the horizon, and a faint magenta afterglow low on one side.
+          vec3 zen = vec3(.0032, .0068, .032);
+          vec3 mid = vec3(.0065, .014, .062);
+          vec3 hor = vec3(.058, .046, .15);
+          float eh = smoothstep(-.03, .55, el);
+          vec3 col = mix(hor, mid, smoothstep(0., .38, eh));
+          col = mix(col, zen, smoothstep(.38, 1., eh));
+          col += vec3(.05, .018, .04) * exp(-max(el, 0.) * 7.) * smoothstep(.25, -.85, d.x);
           float cloud = smoothstep(.5, .78, fbm3(vec3(d.x * 5. + uTime * .015, d.y * 34., d.z * 5. - uTime * .008) + 3.)) * exp(-max(el - .02, 0.) * 26.) * smoothstep(-.01, .03, el);
           col = mix(col, vec3(.045, .055, .085), cloud * .8);              // low clouds on the far horizon
           vec3 m = uRot * d;                                            // the sky turns slowly
@@ -613,11 +631,11 @@ export function createBeam(canvas) {
         float lamp = 1. / (1. + d * d * .3);
         vec3 col = base * (.3 + vH * 1.3);
         col += vec3(.7, .8, .95) * lamp * vH * .2;                // the flashlight's spill on the hilltop
-        col += vec3(.22, .3, .5) * pow(vH, 3.) * .05;              // night sky catching the tips
+        col += vec3(.22, .3, .5) * pow(vH, 3.) * .02;              // night sky catching the tips, faintly
         col += vec3(.05, .065, .07) * pow(vH, 4.) * vTint;           // some tips are pale and dry
         float crest = smoothstep(3., -1., vW.z);                   // the crest catches more sky
         col += vec3(.04, .05, .06) * crest * vH;
-        col *= mix(.12, 1., smoothstep(10., 2., vW.z));                  // near grass falls into deep shadow; only the crest around him is lit
+        col *= mix(.1, .85, smoothstep(13., -1., vW.z));                 // the grass sinks gradually into shadow toward us, no bright edge
         float dew = step(.9965, fract(sin(dot(floor(vW.xz * 60.), vec2(12.99, 78.23))) * 43758.5)) * smoothstep(.6, .95, vH);
         col += vec3(.6, .7, .85) * dew * (.15 + lamp * 1.2) * smoothstep(7., 0., vW.z);            // the foreground falls into shadow
         gl_FragColor = vec4(col, 1.);
@@ -650,8 +668,8 @@ export function createBeam(canvas) {
           c = acc / wsum;
         }
         float lum = dot(c.rgb, vec3(.2126, .7152, .0722));
-        c.rgb = mix(c.rgb, c.rgb * vec3(.92, 1.04, 1.04), 1. - smoothstep(.0, .25, lum));   // teal shadows
-        c.rgb = mix(vec3(lum), c.rgb, .9);
+        c.rgb = mix(c.rgb, c.rgb * vec3(.98, .98, 1.08), 1. - smoothstep(.0, .25, lum));   // blue-violet shadows
+        c.rgb = mix(vec3(lum), c.rgb, 1.05);
         vec2 q = vUv - .5;
         c.rgb *= 1. - q.x * q.x * .55;                                   // soft side vignette only: the sky runs clean to the top
         c.rgb += (h(vUv * 1400. + fract(uTime * 7.)) - .5) * .012;

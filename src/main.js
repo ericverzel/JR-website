@@ -5,6 +5,7 @@ import Lenis from 'lenis';
 import { createParticles } from './particles.js';
 import { setupAnnotations } from './annotations.js';
 import { createBeam } from './beam.js';
+import { createLoader } from './loader.js';
 
 gsap.registerPlugin(ScrollTrigger, SplitText);
 
@@ -244,20 +245,24 @@ if (reduceMotion) {
   preloader.remove();
   finishLoading();
 } else {
-  const counterEl = $('.preloader__count');
+  // The light opens over the glyph field as the page loads (see loader.js).
+  const loader = createLoader($('.preloader__glyphs'), { reduceMotion });
+  const pctEl = $('.preloader__pct b');
   const progress = { v: 0 };
   const counting = gsap.to(progress, {
-    v: 100, duration: 2.4, ease: 'power2.inOut',
-    onUpdate: () => { counterEl.textContent = Math.round(progress.v); preloader.style.setProperty('--p', (progress.v / 100).toFixed(3)); },
+    v: 1, duration: 2.6, ease: 'power1.inOut',
+    onUpdate: () => { loader.setProgress(progress.v); pctEl.textContent = Math.round(progress.v * 100); },
   });
 
   // Wait for fonts, but never hold the intro more than ~half a second past the count.
   const fontsOrTimeout = Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 2300))]);
   Promise.all([fontsOrTimeout, counting.then()]).then(() => {
+    // No wipe: the signs drift up and fade while the dark lifts straight into the night sky.
+    loader.finish().then(() => preloader.remove());
     gsap.timeline()
-      .to(preloader.children, { opacity: 0, y: -20, duration: 0.6, ease: 'power3.in', stagger: 0.05 })
-      .to(preloader, { clipPath: 'inset(0 0 100% 0)', duration: 1.1, ease: 'expo.inOut', onComplete: () => preloader.remove() }, '-=0.2')
-      .add(finishLoading, '-=0.6')
+      .to('.preloader__pct', { opacity: 0, filter: 'blur(8px)', scale: 1.06, duration: 0.8, ease: 'power2.in' })
+      .to(preloader, { opacity: 0, duration: 1.4, ease: 'power2.inOut' }, 1.2)
+      .add(finishLoading, 1.3)
       .to(field ? field.uniforms.uIntro : {}, { value: 1, duration: 3.2, ease: 'power2.out' }, '-=0.9')
       .add(() => window.dispatchEvent(new Event('jr:intro')), '<0.6')
       .from(['.hero__name', '.hero__tag'], { opacity: 0, y: 10, filter: 'blur(6px)', duration: 2, ease: 'power2.out', stagger: 0.25, clearProps: 'filter' }, '<0.4')
