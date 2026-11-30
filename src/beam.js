@@ -530,42 +530,59 @@ export function createBeam(canvas) {
 
   const uPower = { value: 1 };   // the flashlight: 0 = off (while the page loads), 1 = on
 
-  /* ---------- a quiet aura around him: slow, flowing wisps of light, mostly cool blue with a
-     few faint warm filaments, sitting just behind his silhouette. It stays where it is; the
-     flashlight acts on it: the side it faces catches the light, and sweeping the beam stirs
-     the mist, which swirls and glows a little, then settles again. ---------- */
+  /* ---------- a quiet aura around him, shaped like him: a soft glow traced off his silhouette
+     (head, beanie, raised arm and all), with slow wisps of smoke rippling along its edge.
+     Each frame his silhouette is drawn into a small mask (see render), so the halo follows
+     his arm as it moves. It stays where it is; the flashlight acts on it: the side it faces
+     catches the light, and sweeping the beam stirs the mist a little, which then settles. ---------- */
   const uStir = { value: 0 }, uStirT = { value: 0 };
+  const maskRT = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: true });
+  const maskMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const uMask = { value: maskRT.texture }, uScreen = { value: new THREE.Vector2(1, 1) };
+  const uFig = { value: 0.2 }, uAspect = { value: 1 };
   const aura = new THREE.Mesh(
     new THREE.PlaneGeometry(3.4, 3.8),
     new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      uniforms: { uTime, uPower, uBeamDir, uStir, uStirT },
+      uniforms: { uTime, uPower, uBeamDir, uStir, uStirT, uMask, uScreen, uFig, uAspect },
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
       fragmentShader: /* glsl */ `
-        uniform float uTime, uPower, uStir, uStirT; uniform vec3 uBeamDir; varying vec2 vUv;
+        uniform float uTime, uPower, uStir, uStirT, uFig, uAspect; uniform vec3 uBeamDir;
+        uniform sampler2D uMask; uniform vec2 uScreen; varying vec2 vUv;
         ${NOISE}
+        float body(vec2 uv) { return smoothstep(.05, .45, texture2D(uMask, uv).r); }
+        // how much of his silhouette lies within radius r of this point (r in screen heights)
+        float near(vec2 uv, float r) {
+          float s = 0.;
+          for (int i = 0; i < 12; i++) {
+            float a = float(i) * .5236 + r * 40.;
+            s += body(uv + vec2(cos(a) / uAspect, sin(a)) * r);
+          }
+          return s / 12.;
+        }
         void main() {
           vec2 p = vUv * 2. - 1.;
-          float r = length(p * vec2(1., .86));
-          // strongest around his body, thinning to nothing at the edge
-          float mask = smoothstep(1., .3, r);
-          // its own slow flow, plus extra flow while the light is stirring it
+          // its own slow flow, plus a little extra while the light is stirring it
           float t = uTime * .022 + uStirT;
-          vec2 bd = normalize(uBeamDir.xy + vec2(1e-4));
           vec3 q = vec3(p * 1.55, t);
-          // domain-warped noise makes the wisps fold and flow like smoke; stirring folds it harder
           vec3 w = vec3(fbm3(q + vec3(0., t * .8, 0.)), fbm3(q + vec3(5.2, 1.3, t)), 0.);
           float f = fbm3(q * 1.25 + w * (1.9 + uStir * .5) + vec3(0., -t * 1.4, 0.));
-          float wisps = pow(1. - abs(f * 2. - 1.), 7.);              // thin bright filaments
-          float haze = smoothstep(.4, .78, f);
+          // the outline itself ripples like smoke: sample his shape at a gently drifting offset
+          vec2 suv = gl_FragCoord.xy / uScreen + (w.xy - .5) * uFig * .05 * vec2(1. / uAspect, 1.);
+          float g = near(suv, uFig * .03) * .5 + near(suv, uFig * .075) * .32 + near(suv, uFig * .16) * .18;
+          float wisps = pow(1. - abs(f * 2. - 1.), 6.);              // thin bright filaments
+          float haze = smoothstep(.35, .8, f);
           float warm = pow(1. - abs(fbm3(q * 2. + w * 2.4 + 9.) * 2. - 1.), 16.);
           float breath = .85 + .15 * sin(uTime * .2);
-          // the side facing the light catches it; stirring makes the whole mist glow a little
-          float lit = smoothstep(-.1, 1., dot(normalize(p + vec2(1e-4)), bd)) * smoothstep(1.05, .25, r);
-          float glow = 1. + lit * .8 + uStir * (.35 + lit * .5);
-          vec3 col = vec3(.24, .42, 1.) * (wisps * .55 + haze * .07) * glow + vec3(1., .42, .3) * warm * .22;
-          col += vec3(.55, .65, .95) * wisps * (lit * .18 + uStir * .12);   // whiter where the light falls
-          gl_FragColor = vec4(col * mask * breath * .55 * uPower, 1.);
+          // the side facing the light catches it
+          vec2 bd = normalize(uBeamDir.xy + vec2(1e-4));
+          float lit = smoothstep(-.1, 1., dot(normalize(p + vec2(1e-4)), bd));
+          float glow = 1. + lit * .7 + uStir * (.3 + lit * .4);
+          vec3 col = vec3(.24, .42, 1.) * g * (.32 + wisps * .9 + haze * .2) * glow + vec3(1., .42, .3) * warm * g * .3;
+          col += vec3(.55, .65, .95) * g * wisps * (lit * .2 + uStir * .1);   // whiter where the light falls
+          float edge = smoothstep(1., .85, max(abs(p.x), abs(p.y)));      // never shows the plane's edge
+          edge *= mix(.3, 1., smoothstep(-.62, -.15, p.y));              // softer toward his feet, strongest around head and shoulders
+          gl_FragColor = vec4(col * edge * breath * 1.5 * uPower, 1.);
         }`,
     }),
   );
@@ -734,6 +751,13 @@ export function createBeam(canvas) {
     finish.uniforms.uFocusY.value = (FEET + 1) / 2 - 0.01;
     camera.aspect = w / h;
     applyLens();
+    maskRT.setSize(Math.max(4, Math.round(w * dpr / 3)), Math.max(4, Math.round(h * dpr / 3)));
+    uScreen.value.set(w * dpr, h * dpr);
+    uAspect.value = w / h;
+    camera.updateMatrixWorld();
+    const feet = new THREE.Vector3(person.position.x, person.position.y, person.position.z).project(camera);
+    const top = new THREE.Vector3(person.position.x, person.position.y + 1.85, person.position.z).project(camera);
+    uFig.value = Math.max(0.02, (top.y - feet.y) / 2);   // his height, as a fraction of the screen
   };
   resize();
   onStageResize(resize);
@@ -813,6 +837,8 @@ export function createBeam(canvas) {
   const up = new THREE.Vector3(0, 1, 0), tmp = new THREE.Vector3(), inv = new THREE.Quaternion(), tip = new THREE.Vector3();
 
   const prevDir = beamDir.clone();
+  let maskLayer = false;
+  const clearCol = new THREE.Color();
   let lastT = 0;
   return {
     // Switch the flashlight on or off (0..1).
@@ -871,6 +897,15 @@ export function createBeam(canvas) {
         skyQi.copy(skyQ).invert();
         uRot.value.setFromMatrix4(rotM4.makeRotationFromQuaternion(skyQi));
       }
+
+      // His silhouette, white on black, into the halo's mask.
+      if (!maskLayer) { person.traverse((o) => o.layers.enable(1)); maskLayer = true; }
+      const bg = scene.background; scene.background = null;
+      renderer.getClearColor(clearCol); const clearA = renderer.getClearAlpha();
+      scene.overrideMaterial = maskMat; camera.layers.set(1);
+      renderer.setRenderTarget(maskRT); renderer.setClearColor(0x000000, 1); renderer.clear(); renderer.render(scene, camera);
+      renderer.setRenderTarget(null); renderer.setClearColor(clearCol, clearA);
+      scene.overrideMaterial = null; camera.layers.set(0); scene.background = bg;
 
       composer.render();
     },
