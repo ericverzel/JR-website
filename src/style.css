@@ -10,7 +10,7 @@
   --display: 'Archivo', 'Arial Narrow', sans-serif;
   --mono: 'JetBrains Mono', ui-monospace, Menlo, monospace;
   --serif: 'Cormorant Garamond', 'Cormorant', Georgia, serif;
-  --gold: #e7b964;
+  --gold: #d6453a;
   --ease: cubic-bezier(.16, 1, .3, 1);
 }
 
@@ -395,7 +395,7 @@ body::after {
 .timer__clock { font-family: var(--serif); font-style: normal; font-weight: 400; font-stretch: normal; font-size: 84px; letter-spacing: -.02em; }
 
 /* Colour: white and true gold only. No warm cloud behind the shapes. */
-:root { --gold: #d4b450; --accent: var(--ink); }
+:root { --gold: #d6453a; --accent: var(--ink); }
 .aura { display: none; }
 .display .accent, .about__quote .muted { color: var(--gold); }
 .label > span:first-child, .q .meta { color: var(--gold); }
@@ -403,7 +403,7 @@ body::after {
 .hero__cta:hover, .nav__link:hover, .link:hover, .btn--accent:hover, .btn--ghost:hover { color: var(--gold); border-color: var(--gold); }
 .timer__progress { stroke: var(--gold); }
 .timer__clock { text-shadow: none; }
-.preloader::before { background: var(--gold); box-shadow: 0 0 22px 5px rgba(212, 180, 80, .4); }
+.preloader::before { background: var(--gold); box-shadow: 0 0 22px 5px rgba(214, 69, 58, .4); }
 ::selection { background: var(--gold); color: #000; }
 
 /* Loader: a large serif count in the centre, a thin gold line filling beneath it. */
@@ -460,7 +460,7 @@ body::after {
 }
 .hw.accent { color: var(--gold); font-style: normal; }
 /* The pencil tip, glowing at the writing edge while a line is being written. */
-.hw-tip { position: absolute; width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 12px 3px rgba(212, 180, 80, .55); opacity: 0; pointer-events: none; }
+.hw-tip { position: absolute; width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 12px 3px rgba(214, 69, 58, .55); opacity: 0; pointer-events: none; }
 
 /* Bunga Mekar Script (the client's licensed font) for the handwritten question. */
 @font-face {

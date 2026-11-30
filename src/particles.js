@@ -361,7 +361,7 @@ export function createParticles(canvas, { count, reduceMotion }) {
     uOpacity: { value: 1 },
     uDust: { value: 0 },
     uGain: { value: 0.62 },
-    uGold: { value: new THREE.Color('#d4b450') },
+    uGold: { value: new THREE.Color('#d6453a') },
     uLight: { value: new THREE.Vector3(-9999, -9999, 0) },
     uLightR: { value: 200 * dpr },
     uReveal: { value: 0.12 },
