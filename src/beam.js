@@ -526,6 +526,7 @@ export function createBeam(canvas) {
   const tipLocal = new THREE.Vector3(0, 0.48, 0);
   const upperDir = new THREE.Vector3();
 
+  const uPower = { value: 1 };   // the flashlight: 0 = off (while the page loads), 1 = on
   const spill = new THREE.PointLight(0xe4ecff, 5, 7, 2);   // the flashlight lights his hair, shoulders and the grass
   scene.add(spill);
 
@@ -536,7 +537,7 @@ export function createBeam(canvas) {
     g.translate(0, L / 2, 0);
     return new THREE.Mesh(g, new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-      uniforms: { uTime, uStrength: { value: strength }, uFall: { value: fallPow }, uNoise: { value: noiseAmt }, uEdge: { value: edge } },
+      uniforms: { uTime, uPower, uStrength: { value: strength }, uFall: { value: fallPow }, uNoise: { value: noiseAmt }, uEdge: { value: edge } },
       vertexShader: /* glsl */ `
         varying vec3 vLocal; varying vec3 vN; varying vec3 vView;
         void main() {
@@ -547,7 +548,7 @@ export function createBeam(canvas) {
           gl_Position = projectionMatrix * viewMatrix * wp;
         }`,
       fragmentShader: /* glsl */ `
-        uniform float uTime, uStrength, uFall, uNoise, uEdge;
+        uniform float uTime, uStrength, uFall, uNoise, uEdge, uPower;
         varying vec3 vLocal; varying vec3 vN; varying vec3 vView;
         ${NOISE}
         void main() {
@@ -556,7 +557,7 @@ export function createBeam(canvas) {
           float fall = pow(1. - along, uFall) * smoothstep(0., .004, along);
           float haze = 1. - uNoise * .5 + uNoise * fbm3(vLocal * .1 + vec3(0., -uTime * .3, uTime * .05));
           vec3 col = mix(vec3(.9, .92, 1.), vec3(.42, .38, 1.), smoothstep(0., .2, along));
-          gl_FragColor = vec4(col * facing * fall * haze * uStrength, 1.);
+          gl_FragColor = vec4(col * facing * fall * haze * uStrength * uPower, 1.);
         }`,
     }));
   };
@@ -706,6 +707,12 @@ export function createBeam(canvas) {
   const up = new THREE.Vector3(0, 1, 0), tmp = new THREE.Vector3(), inv = new THREE.Quaternion(), tip = new THREE.Vector3();
 
   return {
+    // Switch the flashlight on or off (0..1).
+    setPower(p) {
+      uPower.value = p;
+      glare.material.opacity = p;
+      spill.intensity = 5 * p;
+    },
     render(t) {
       uTime.value = reduce ? 0 : t;
 

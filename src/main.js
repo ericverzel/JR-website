@@ -245,7 +245,9 @@ if (reduceMotion) {
   preloader.remove();
   finishLoading();
 } else {
-  // The light opens over the glyph field as the page loads (see loader.js).
+  // The page opens on the night sky itself, his flashlight off; the glyph light opens over it
+  // as the page loads (see loader.js).
+  beam?.setPower(0);
   const loader = createLoader($('.preloader__glyphs'), { reduceMotion });
   const pctEl = $('.preloader__pct b');
   const progress = { v: 0 };
@@ -261,7 +263,8 @@ if (reduceMotion) {
     loader.finish().then(() => preloader.remove());
     gsap.timeline()
       .to('.preloader__pct', { opacity: 0, filter: 'blur(8px)', scale: 1.06, duration: 0.8, ease: 'power2.in' })
-      .to(preloader, { opacity: 0, duration: 1.4, ease: 'power2.inOut' }, 1.2)
+      .to(preloader, { opacity: 0, duration: 1.6, ease: 'power2.inOut' }, 0.9)
+      .to({ p: 0 }, { p: 1, duration: 1.6, ease: 'power2.inOut', onUpdate() { beam?.setPower(this.targets()[0].p); } }, 1.5)
       .add(finishLoading, 1.3)
       .to(field ? field.uniforms.uIntro : {}, { value: 1, duration: 3.2, ease: 'power2.out' }, '-=0.9')
       .add(() => window.dispatchEvent(new Event('jr:intro')), '<0.6')

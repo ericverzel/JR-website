@@ -684,3 +684,10 @@ body::after { background: radial-gradient(130% 100% at 50% 50%, transparent 70%,
 }
 .preloader__pct b { font-weight: 400; font-size: clamp(44px, 5vw, 76px); letter-spacing: .02em; font-variant-numeric: tabular-nums; min-width: 2.2ch; text-align: right; }
 .preloader__pct i { font-style: normal; font-size: clamp(14px, 1.4vw, 20px); color: var(--gold); margin-top: .5em; }
+
+/* Loading: the night sky shows through from the first moment; the land below stays dark
+   until the page is ready. */
+.preloader { background: linear-gradient(to bottom, rgba(8,8,10,.25) 0%, rgba(8,8,10,.35) 45%, rgba(8,8,10,.92) 62%, var(--bg) 70%); }
+
+/* While loading, only the sky, the signs and the count: the logo arrives with the hero. */
+body.is-loading .nav { opacity: 0; }
