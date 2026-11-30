@@ -150,7 +150,7 @@ export function createBeam(canvas) {
   } catch { return null; }
   const small = window.innerWidth <= 720;
   const portrait = window.innerWidth / window.innerHeight < 0.8;
-  const dpr = Math.min(window.devicePixelRatio, small ? 1.5 : 2);
+  const dpr = Math.min(window.devicePixelRatio, 1.5);
   renderer.setPixelRatio(dpr);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
@@ -534,10 +534,10 @@ export function createBeam(canvas) {
     new THREE.PlaneGeometry(3.4, 3.8),
     new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      uniforms: { uTime, uPower },
+      uniforms: { uTime, uPower, uBeamDir },
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
       fragmentShader: /* glsl */ `
-        uniform float uTime, uPower; varying vec2 vUv;
+        uniform float uTime, uPower; uniform vec3 uBeamDir; varying vec2 vUv;
         ${NOISE}
         void main() {
           vec2 p = vUv * 2. - 1.;
@@ -545,7 +545,9 @@ export function createBeam(canvas) {
           // strongest around his body, thinning to nothing at the edge
           float mask = smoothstep(1., .3, r);
           float t = uTime * .05;
-          vec3 q = vec3(p * 1.55, t);
+          // the flashlight's direction on screen: the wisps drift toward it and catch its light
+          vec2 bd = normalize(uBeamDir.xy + vec2(1e-4));
+          vec3 q = vec3(p * 1.55 - bd * t * 1.2, t);
           // domain-warped noise makes the wisps fold and flow like smoke
           vec3 w = vec3(fbm3(q + vec3(0., t * .8, 0.)), fbm3(q + vec3(5.2, 1.3, t)), 0.);
           float f = fbm3(q * 1.25 + w * 1.9 + vec3(0., -t * 1.4, 0.));
@@ -553,7 +555,9 @@ export function createBeam(canvas) {
           float haze = smoothstep(.4, .78, f);
           float warm = pow(1. - abs(fbm3(q * 2. + w * 2.4 + 9.) * 2. - 1.), 16.);
           float breath = .82 + .18 * sin(uTime * .35);
-          vec3 col = vec3(.24, .42, 1.) * (wisps * .55 + haze * .07) + vec3(1., .42, .3) * warm * .22;
+          float lit = smoothstep(-.1, 1., dot(normalize(p + vec2(1e-4)), bd)) * smoothstep(1.05, .25, r);
+          vec3 col = vec3(.24, .42, 1.) * (wisps * .55 + haze * .07) * (1. + lit * .8) + vec3(1., .42, .3) * warm * .22;
+          col += vec3(.55, .65, .95) * wisps * lit * .18;   // a little whiter where the light falls
           gl_FragColor = vec4(col * mask * breath * .55 * uPower, 1.);
         }`,
     }),

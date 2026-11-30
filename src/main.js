@@ -40,7 +40,8 @@ if (lenis) lenis.on('scroll', ({ direction, scroll }) => nav.classList.toggle('i
 /* ---------- particle field ---------- */
 const small = () => window.innerWidth <= 720;
 const count = small() ? 18000 : 44000;
-const field = createParticles($('.field'), { count, reduceMotion });
+const fieldCanvas = $('.field');
+const field = createParticles(fieldCanvas, { count, reduceMotion });
 
 // Hero: the night scene with the beam of light (beam.js). It fades out as the page
 // scrolls on, and the particle field fades in from the next section.
@@ -118,7 +119,6 @@ const annotations = setupAnnotations({
   dnaWeight: () => Math.max(0, 1 - Math.abs(cur.p - 2) * 2.5),
 });
 
-const orbit = $('.orbit');
 const cur = { p: 0, x: 0, y: 0, s: 1 };
 const pointer = { x: 0, y: 0 };
 window.addEventListener('pointermove', (e) => {
@@ -126,10 +126,7 @@ window.addEventListener('pointermove', (e) => {
   pointer.y = e.clientY / window.innerHeight - 0.5;
 });
 
-const aura = $('.aura');
-const timerEl = $('.timer');
-// "The longer you look, the more stars you see": stars accumulate over time on the
-// page (≈2 min to full) and much faster while the practice timer is running.
+// "The longer you look, the more stars you see": stars accumulate over time (≈2 min to full).
 let reveal = 0.12;
 let breathPhase = 0;
 let breathAmp = 0.35;
@@ -193,32 +190,11 @@ if (field) {
       u.uRot.value.y += (Math.sin(time * 0.08) * 0.1 + pointer.x * 0.12 - u.uRot.value.y) * 0.03;
       u.uRot.value.x += (pointer.y * 0.06 - u.uRot.value.x) * 0.03;
 
-      // A slow breath (≈14 s) that deepens while someone is sitting with the timer.
-      const sitting = timerEl?.dataset.state === 'running';
-      breathAmp += ((sitting ? 1 : 0.35) - breathAmp) * dt * 0.8;
-      breathPhase += dt * (Math.PI * 2) / (sitting ? 11 : 14);
+      // A slow breath (≈14 s).
+      breathPhase += dt * (Math.PI * 2) / 14;
       u.uBreath.value = Math.sin(breathPhase) * breathAmp;
-      reveal = Math.min(1, reveal + dt / (sitting ? 30 : 140));
+      reveal = Math.min(1, reveal + dt / 140);
       field.glyphUniforms.uReveal.value = reveal;
-    }
-
-    // The aura sits behind whatever shape is on screen and breathes with it.
-    if (aura) {
-      const ax = 50 + (u.uOffset.value.x / field.view.w) * 100;
-      const ay = 50 - (u.uOffset.value.y / field.view.h) * 100;
-      aura.style.setProperty('--ax', `${ax.toFixed(2)}%`);
-      aura.style.setProperty('--ay', `${ay.toFixed(2)}%`);
-      aura.style.setProperty('--breath', (1 + u.uBreath.value * 0.08).toFixed(4));
-    }
-
-    // Words orbit the sphere only while the sphere is on screen.
-    const o = Math.max(0, 1 - Math.abs(cur.p - 1) * 2.5);
-    orbit.style.opacity = o.toFixed(3);
-    if (o > 0) {
-      const px = (u.uOffset.value.x / field.view.w) * window.innerWidth;
-      const py = -(u.uOffset.value.y / field.view.h) * window.innerHeight;
-      const spin = reduceMotion ? 0 : (window.scrollY * 0.03 + time * 2) % 360;
-      orbit.style.transform = `translate(${px}px, ${py}px) scale(${(cur.s * fit).toFixed(3)}) rotate(${spin}deg)`;
     }
 
     // The night scene: fully visible at the top, gone by the end of the first screen.
@@ -235,11 +211,12 @@ if (field) {
       heroEl?.style.setProperty('--words', (1 - smooth(vh * 0.05, vh * 0.4, sy)).toFixed(3));
       if (beamVis > 0.001) beam.render(time);
     }
-    field.render(time);
+    // The particle field is invisible over the hero: don't draw it there at all.
+    const fieldOn = u.uOpacity.value > 0.001;
+    fieldCanvas.style.visibility = fieldOn ? 'visible' : 'hidden';
+    if (fieldOn) field.render(time);
     annotations.update();
   });
-} else {
-  orbit.remove();
 }
 
 /* ---------- preloader + intro ---------- */
@@ -366,78 +343,4 @@ if (!reduceMotion) {
     onEnter: (els) => gsap.to(els, { opacity: 1, y: 0, filter: 'blur(0px)', duration: 1.6, ease, stagger: 0.12, overwrite: true, clearProps: 'filter' }),
   });
 
-  // Section labels slide in.
-  $$('.label').forEach((bar) => gsap.from(bar.children, {
-    opacity: 0, x: -14, duration: 1, ease, stagger: 0.08,
-    scrollTrigger: { trigger: bar, start: 'top 90%' },
-  }));
-
-  // Twelve ticks fill like a progress bar.
-  gsap.from('.ticks i', {
-    scaleY: 0, duration: 0.7, ease: 'power3.out', stagger: 0.05,
-    scrollTrigger: { trigger: '.ticks', start: 'top 85%' },
-  });
-}
-
-/* ---------- cursor ---------- */
-const cursor = $('.cursor');
-if (window.matchMedia('(pointer: fine)').matches && !reduceMotion) {
-  const xTo = gsap.quickTo(cursor, 'x', { duration: 0.45, ease: 'power3.out' });
-  const yTo = gsap.quickTo(cursor, 'y', { duration: 0.45, ease: 'power3.out' });
-  window.addEventListener('pointermove', (e) => {
-    xTo(e.clientX); yTo(e.clientY);
-    cursor.classList.add('is-on');
-  });
-  document.addEventListener('pointerleave', () => cursor.classList.remove('is-on'));
-  document.addEventListener('pointerover', (e) => cursor.classList.toggle('is-hover', !!e.target.closest('a, button')));
-} else {
-  cursor.remove();
-}
-
-/* ---------- practice timer ---------- */
-const timer = $('.timer');
-if (timer) {
-  const clock = $('.timer__clock', timer);
-  const ring = $('.timer__progress', timer);
-  const status = $('.timer__status', timer);
-  let interval = null;
-  let total = 0;
-  let endAt = 0;
-
-  const fmt = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-
-  const render = (remaining) => {
-    clock.textContent = fmt(remaining);
-    ring.style.strokeDashoffset = total ? String(remaining / total) : '1';
-  };
-
-  const reset = () => {
-    clearInterval(interval);
-    total = 0;
-    timer.dataset.state = 'idle';
-    status.textContent = 'Nothing to do. Nowhere to go.';
-    render(420);
-  };
-
-  const start = (seconds) => {
-    clearInterval(interval);
-    total = seconds;
-    endAt = Date.now() + seconds * 1000;
-    timer.dataset.state = 'running';
-    status.textContent = 'Nothing to do. Nowhere to go.';
-    render(seconds);
-    interval = setInterval(() => {
-      const remaining = Math.max(0, Math.round((endAt - Date.now()) / 1000));
-      render(remaining);
-      if (remaining === 0) {
-        clearInterval(interval);
-        timer.dataset.state = 'done';
-        status.textContent = 'Done. Notice what’s here.';
-      }
-    }, 250);
-  };
-
-  $$('[data-sit]', timer).forEach((btn) => btn.addEventListener('click', () => start(Number(btn.dataset.sit))));
-  $('[data-end]', timer).addEventListener('click', reset);
-  reset();
 }

@@ -292,7 +292,7 @@ export function createParticles(canvas, { count, reduceMotion }) {
   } catch {
     return null; // no WebGL: the page still works without the cloud
   }
-  const dpr = Math.min(window.devicePixelRatio, 2);
+  const dpr = Math.min(window.devicePixelRatio, 1.5);
   renderer.setPixelRatio(dpr);
 
   const scene = new THREE.Scene();
