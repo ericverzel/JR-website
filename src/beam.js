@@ -4,7 +4,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { stageSize, onStageResize } from './viewport.js';
+import { stageSize, onStageResize, touch } from './viewport.js';
 
 // Hero, pure three.js (no images): a person on a grassy hilltop at night holds a
 // flashlight up toward the Milky Way. Layered misty ridges, broadleaf and pine
@@ -531,35 +531,40 @@ export function createBeam(canvas) {
   const uPower = { value: 1 };   // the flashlight: 0 = off (while the page loads), 1 = on
 
   /* ---------- a quiet aura around him: slow, flowing wisps of light, mostly cool blue with a
-     few faint warm filaments, sitting just behind his silhouette ---------- */
+     few faint warm filaments, sitting just behind his silhouette. It stays where it is; the
+     flashlight acts on it: the side it faces catches the light, and sweeping the beam stirs
+     the mist, which swirls and glows a little, then settles again. ---------- */
+  const uStir = { value: 0 }, uStirT = { value: 0 };
   const aura = new THREE.Mesh(
     new THREE.PlaneGeometry(3.4, 3.8),
     new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      uniforms: { uTime, uPower, uBeamDir },
+      uniforms: { uTime, uPower, uBeamDir, uStir, uStirT },
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
       fragmentShader: /* glsl */ `
-        uniform float uTime, uPower; uniform vec3 uBeamDir; varying vec2 vUv;
+        uniform float uTime, uPower, uStir, uStirT; uniform vec3 uBeamDir; varying vec2 vUv;
         ${NOISE}
         void main() {
           vec2 p = vUv * 2. - 1.;
           float r = length(p * vec2(1., .86));
           // strongest around his body, thinning to nothing at the edge
           float mask = smoothstep(1., .3, r);
-          float t = uTime * .05;
-          // the flashlight's direction on screen: the wisps drift toward it and catch its light
+          // its own slow flow, plus extra flow while the light is stirring it
+          float t = uTime * .05 + uStirT;
           vec2 bd = normalize(uBeamDir.xy + vec2(1e-4));
-          vec3 q = vec3(p * 1.55 - bd * t * 1.2, t);
-          // domain-warped noise makes the wisps fold and flow like smoke
+          vec3 q = vec3(p * 1.55, t);
+          // domain-warped noise makes the wisps fold and flow like smoke; stirring folds it harder
           vec3 w = vec3(fbm3(q + vec3(0., t * .8, 0.)), fbm3(q + vec3(5.2, 1.3, t)), 0.);
-          float f = fbm3(q * 1.25 + w * 1.9 + vec3(0., -t * 1.4, 0.));
+          float f = fbm3(q * 1.25 + w * (1.9 + uStir * 1.1) + vec3(0., -t * 1.4, 0.));
           float wisps = pow(1. - abs(f * 2. - 1.), 7.);              // thin bright filaments
           float haze = smoothstep(.4, .78, f);
           float warm = pow(1. - abs(fbm3(q * 2. + w * 2.4 + 9.) * 2. - 1.), 16.);
           float breath = .82 + .18 * sin(uTime * .35);
+          // the side facing the light catches it; stirring makes the whole mist glow a little
           float lit = smoothstep(-.1, 1., dot(normalize(p + vec2(1e-4)), bd)) * smoothstep(1.05, .25, r);
-          vec3 col = vec3(.24, .42, 1.) * (wisps * .55 + haze * .07) * (1. + lit * .8) + vec3(1., .42, .3) * warm * .22;
-          col += vec3(.55, .65, .95) * wisps * lit * .18;   // a little whiter where the light falls
+          float glow = 1. + lit * .8 + uStir * (.35 + lit * .5);
+          vec3 col = vec3(.24, .42, 1.) * (wisps * .55 + haze * .07) * glow + vec3(1., .42, .3) * warm * .22;
+          col += vec3(.55, .65, .95) * wisps * (lit * .18 + uStir * .12);   // whiter where the light falls
           gl_FragColor = vec4(col * mask * breath * .55 * uPower, 1.);
         }`,
     }),
@@ -746,18 +751,59 @@ export function createBeam(canvas) {
   // finger closely; its height stays up in the sky, so a scroll never drags it down.
   const onTouch = (e) => {
     const p = e.touches[0];
-    if (!p) return;
+    if (!p || tilt) return;
     const x = p.clientX / window.innerWidth * 2 - 1;
-    ndc.set(Math.max(-0.95, Math.min(0.95, x * 1.1)), 0.45 + (1 - p.clientY / window.innerHeight) * 0.45);
+    ndc.set(Math.max(-1.6, Math.min(1.6, x * 1.6)), 0.45 + (1 - p.clientY / window.innerHeight) * 0.45);
     lastMove = performance.now();
   };
   window.addEventListener('touchstart', onTouch, { passive: true });
   window.addEventListener('touchmove', onTouch, { passive: true });
+
+  // Phones: tilt the phone to aim the light. The way it's held when it starts is "straight
+  // up"; tipping the top back raises the beam, rolling it left or right swings it across.
+  // iPhones only share motion after a tap (Apple's rule), so the hint asks for one there.
+  let tilt = null;
+  const onOrient = (e) => {
+    if (e.beta === null || e.gamma === null) return;
+    const angle = screen.orientation ? screen.orientation.angle : (window.orientation || 0);
+    if (angle !== 0) return;                       // portrait only
+    if (!tilt) { tilt = { b: e.beta, g: e.gamma }; hint('tilt'); }
+    // the neutral pose follows very slowly, so a new way of holding the phone becomes the centre
+    tilt.b += (e.beta - tilt.b) * 0.001; tilt.g += (e.gamma - tilt.g) * 0.001;
+    // a narrow phone screen needs aim past its edges for the beam to lean well across the sky
+    const x = Math.max(-1.8, Math.min(1.8, (e.gamma - tilt.g) / 18));
+    const y = Math.max(0.35, Math.min(1.1, 0.72 + (e.beta - tilt.b) / 40));
+    ndc.set(x, y);
+    lastMove = performance.now();
+  };
+  const hintEl = document.querySelector('.hero__hint');
+  const hint = (mode) => {
+    if (!hintEl) return;
+    hintEl.textContent = mode === 'ask' ? 'Tap, then tilt your phone to guide the light' : 'Tilt your phone to guide the light';
+    hintEl.classList.add('is-tilt');
+    clearTimeout(hint.t);
+    if (mode === 'tilt') hint.t = setTimeout(() => hintEl.classList.add('is-done'), 5000);
+  };
+  if (touch && 'DeviceOrientationEvent' in window) {
+    window.addEventListener('deviceorientation', onOrient);
+    // No motion arriving (iPhone): ask on the next tap.
+    if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+      const ask = () => {
+        window.removeEventListener('click', ask);
+        DeviceOrientationEvent.requestPermission()
+          .then((s) => { if (s !== 'granted') hintEl?.classList.add('is-done'); })
+          .catch(() => hintEl?.classList.add('is-done'));
+      };
+      setTimeout(() => { if (!tilt) { hint('ask'); window.addEventListener('click', ask); } }, 1500);
+    }
+  }
   const ray = new THREE.Raycaster();
   const aimPoint = new THREE.Vector3();
   const aim = beamDir.clone();
   const up = new THREE.Vector3(0, 1, 0), tmp = new THREE.Vector3(), inv = new THREE.Quaternion(), tip = new THREE.Vector3();
 
+  const prevDir = beamDir.clone();
+  let lastT = 0;
   return {
     // Switch the flashlight on or off (0..1).
     setPower(p) {
@@ -778,6 +824,12 @@ export function createBeam(canvas) {
       aim.copy(aimPoint).sub(tip).normalize();
       if (aim.y < 0.18) { aim.y = 0.18; aim.normalize(); }   // always into the sky
       beamDir.lerp(aim, reduce ? 1 : 0.05).normalize();
+      // How fast the light is sweeping stirs the halo: quick to rise, slow to settle.
+      const dt = Math.min(0.1, Math.max(0.001, t - lastT)); lastT = t;
+      const speed = beamDir.angleTo(prevDir) / dt; prevDir.copy(beamDir);
+      const target = Math.min(1, speed * 1.6);
+      uStir.value += (target - uStir.value) * (target > uStir.value ? 1 - Math.exp(-dt * 4) : 1 - Math.exp(-dt * 0.7));
+      if (!reduce) uStirT.value += dt * uStir.value * 0.35;
 
       // He breathes and shifts his weight a little; arm and head follow the light.
       const breath = reduce ? 0 : Math.sin(t * 0.9);

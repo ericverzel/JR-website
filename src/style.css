@@ -733,3 +733,7 @@ body.is-loading .nav { opacity: 0; }
   .q { width: auto; max-width: calc(100vw - 2 * var(--pad)); }
   .q__text { font-size: 30px; line-height: 1.12; text-align: center; text-wrap: balance; }
 }
+
+/* Phones: the hint for aiming the light by tilting the phone (see beam.js). */
+.hero .hero__hint.is-tilt { display: block !important; opacity: .7 !important; bottom: max(14px, env(safe-area-inset-bottom, 0px)); font-size: 11px; letter-spacing: .04em; transition: opacity 1.2s ease; }
+.hero .hero__hint.is-done { opacity: 0 !important; }
