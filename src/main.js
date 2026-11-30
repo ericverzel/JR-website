@@ -46,9 +46,16 @@ const field = createParticles($('.field'), { count, reduceMotion });
 const beamCanvas = $('.beam-field');
 const beam = beamCanvas ? createBeam(beamCanvas) : null;
 const heroEl = $('.hero');
+const beamVeil = $('.beam-veil');
 const ideaEl = $('.idea');
 const ideaWords = $$('.idea .w');
 const ideaAside = $('.idea__aside');
+// Where the eye looks: the cursor, relative to the eye (upper middle of the screen).
+const look = { x: 0, y: 0, tx: 0, ty: 0 };
+window.addEventListener('pointermove', (e) => {
+  look.tx = Math.max(-1, Math.min(1, (e.clientX / window.innerWidth - 0.5) * 2.2));
+  look.ty = Math.max(-1, Math.min(1, -(e.clientY / window.innerHeight - 0.4) * 2.2));
+});
 
 // data-cloud = "x y scale" on desktop; data-cloud-m overrides it on phones.
 // data-cloud-focus centres the cloud on a child element (e.g. the timer dial).
@@ -159,30 +166,16 @@ if (field) {
       // The words, one by one; "and choose." once the eye is open; then the aside.
       ideaWords.forEach((w, k) => w.classList.toggle('is-on', ip > (k < 5 ? -0.08 + k * 0.07 : 0.47)));
       ideaAside?.classList.toggle('is-on', ip > 0.55);
+      look.x += (look.tx - look.x) * 0.08; look.y += (look.ty - look.y) * 0.08;   // a little lag, like a real eye
+      u.uLook.value.set(look.x, look.y);
     }
     if (!reduceMotion) {
       // Scroll drives the motion; a slow idle drift keeps it alive when still.
       u.uTwist.value = sy * 0.0032 + time * 0.08;
       u.uWave.value = sy * 0.0012 + time * 0.06;
       u.uSpin.value = sy * 0.0008 + time * 0.02;
-      u.uGal.value = time * 0.22 + sy * 0.0005;
+      u.uGal.value = time * 0.055 + sy * 0.00008;   // a slow, calm turn
 
-      // The book: opens as its section comes in, then pages turn with the scroll,
-      // and keep leafing slowly back and forth while it stays on screen.
-      const bookEl = $('#book');
-      if (bookEl) {
-        const r = bookEl.getBoundingClientRect();
-        const prog = Math.min(1, Math.max(0, (window.innerHeight * 0.85 - r.top) / (r.height + window.innerHeight * 0.2)));
-        const open = smooth(0.12, 0.42, prog);
-        const pages = 7;
-        const scrollFlip = smooth(0.4, 0.95, prog) * pages * 0.6;
-        const leaf = open > 0.98 ? (Math.sin(time * 0.35) * 0.5 + 0.5) * pages * 0.4 : 0;
-        u.uBookOpen.value += (open - u.uBookOpen.value) * 0.08;
-        const flip = Math.min(pages, scrollFlip + leaf);
-        u.uBookFlip.value += (flip - u.uBookFlip.value) * 0.06;
-      }
-      // Between the first and second hero screens the head turns ~45° toward the copy.
-      u.uFaceTurn.value = -smooth(0, vh * 0.9, sy) * 0.8;
       const v = Math.max(-60, Math.min(60, lenis?.velocity ?? 0));
       u.uVel.value += (v - u.uVel.value) * 0.12;
 
@@ -222,12 +215,14 @@ if (field) {
       // The night scene scrolls away with the page, a little slower than the content (subtle parallax).
       const off = sy * 0.85;
       beamCanvas.style.transform = `translate3d(0, ${(-off).toFixed(1)}px, 0)`;
+      if (beamVeil) beamVeil.style.transform = beamCanvas.style.transform;
       const beamVis = 1 - smooth(vh * 0.15, vh * 0.75, off);   // the whole night fades as it leaves, so no band of grass lingers
       beamCanvas.style.opacity = beamVis.toFixed(3);
+      if (beamVeil) beamVeil.style.opacity = beamVis > 0.001 ? '1' : '0';
       // The question scrolls with the page and fades on its way out.
       // The dark pool behind the words leaves first, no hard edge.
       heroEl?.style.setProperty('--words', (1 - smooth(vh * 0.05, vh * 0.4, sy)).toFixed(3));
-      if (beamVis > 0.001) beam.render(time, sy / vh);
+      if (beamVis > 0.001) beam.render(time);
     }
     field.render(time);
     annotations.update();

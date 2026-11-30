@@ -150,7 +150,7 @@ export function createBeam(canvas) {
   const camera = new THREE.PerspectiveCamera(portrait ? 60 : 38, window.innerWidth / window.innerHeight, 0.1, 3000);
   camera.position.set(0, camY, camZ);
   camera.lookAt(0, camY, -100);                              // level, like a photo
-  // He stands on the right third of the frame (nearer the middle on phones).
+  // He stands in the middle of the frame.
   const xP = 0;
   const feetY = heightAt(xP, 0);
   const FEET = portrait ? -0.42 : -0.5;            // where his feet sit on screen (NDC)
@@ -688,7 +688,7 @@ export function createBeam(canvas) {
   const up = new THREE.Vector3(0, 1, 0), tmp = new THREE.Vector3(), inv = new THREE.Quaternion(), tip = new THREE.Vector3();
 
   return {
-    render(t, scroll = 0) {
+    render(t) {
       uTime.value = reduce ? 0 : t;
 
       if (performance.now() - lastMove > 4000) {        // idle: a slow, breathing sweep

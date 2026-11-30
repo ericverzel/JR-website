@@ -31,6 +31,7 @@ const vertex = /* glsl */ `
   uniform float uEye;      // 0 = eye closed, 1 = open
   uniform float uEyeGrow;  // 0..1, the eye scales up as it arrives
   uniform float uFall;     // 1 = particles still up in the night sky, 0 = settled into the shape
+  uniform vec2  uLook;     // where the eye looks: -1..1 toward the cursor
 
   varying float vAlpha;
 
@@ -65,7 +66,8 @@ const vertex = /* glsl */ `
     float r = length(p.xz);
     float a = uGal / (0.45 + r * 0.55);
     p.xz = mat2(cos(a), sin(a), -sin(a), cos(a)) * p.xz;
-    return rotZ(0.38) * rotX(1.12) * p;
+    // Seen at an angle, not flat on, swaying very slowly as it turns.
+    return rotZ(0.32) * rotX(1.02 + sin(uGal * 0.25) * 0.05) * rotY(sin(uGal * 0.18) * 0.12) * p;
   }
 
   // A sheet hinged at the spine (x = 0), turned by angle a (0 = lying on the right,
@@ -111,6 +113,7 @@ const vertex = /* glsl */ `
     else if (kind < 1.5) p = vec3(u * W, lidL(u, o) * H + v * 0.04, 0.);
     else if (kind < 3.5) {
       vec2 c = kind < 2.5 ? vec2(cos(u), sin(u)) * (0.4 + v * 0.6) * 1.22 : vec2(cos(u), sin(u)) * v * 0.46;
+      c += uLook * vec2(1.25, 0.45) * o;                         // the iris follows the cursor
       c.y = clamp(c.y, lidL(c.x / W, o) * H, lidU(c.x / W, o) * H);
       p = vec3(c, kind < 2.5 ? 0.1 : 0.15);
     } else {
@@ -297,7 +300,11 @@ export function createParticles(canvas, { count, reduceMotion }) {
   camera.position.z = 10;
 
   const geo = new THREE.BufferGeometry();
-  SHAPES.forEach((fn, i) => geo.setAttribute(`aP${i}`, new THREE.BufferAttribute(fn(count), 3)));
+  const built = new Map();   // the same generator in two slots (the galaxy) is built once
+  SHAPES.forEach((fn, i) => {
+    if (!built.has(fn)) built.set(fn, new THREE.BufferAttribute(fn(count), 3));
+    geo.setAttribute(`aP${i}`, built.get(fn));
+  });
   const r = rng(99);
   const rand = new Float32Array(count * 4);
   for (let i = 0; i < rand.length; i++) rand[i] = r();
@@ -328,6 +335,7 @@ export function createParticles(canvas, { count, reduceMotion }) {
     uEye: { value: 0 },
     uEyeGrow: { value: 0 },
     uFall: { value: 0 },
+    uLook: { value: new THREE.Vector2() },
   };
 
   const mat = new THREE.ShaderMaterial({

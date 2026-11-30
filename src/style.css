@@ -633,3 +633,11 @@ body::after { background: radial-gradient(130% 100% at 50% 50%, transparent 70%,
 .idea .idea__aside.is-on { opacity: .85; transform: none; }
 @media (prefers-reduced-motion: reduce) { .idea .w, .idea .idea__aside { opacity: 1; filter: none; transform: none; transition: none; } }
 @media (max-width: 720px) { .idea__pin { padding-bottom: 10vh; } }
+
+/* The key word in each question, in gold. */
+.q__text .accent { color: var(--gold); font-style: normal; }
+
+/* Under the night scene's foot: a veil that blends into the exact page colour and travels
+   with the scene, so the hero never leaves a band as it scrolls away. */
+.beam-veil { position: fixed; inset: 0; z-index: 0; pointer-events: none; will-change: transform, opacity;
+  background: linear-gradient(to bottom, rgba(8,8,10,0) 40%, rgba(8,8,10,.5) 58%, rgba(8,8,10,.85) 74%, var(--bg) 88%); }
