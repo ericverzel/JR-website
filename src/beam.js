@@ -517,9 +517,9 @@ export function createBeam(canvas) {
   const add = (parent, m, x, y, z, rx = 0, rz = 0, ry = 0) => { m.position.set(x, y, z); m.rotation.set(rx, ry, rz); parent.add(m); return m; };
   // legs: thigh and shin with a soft knee, boots with soles
   for (const sx of [-1, 1]) {
-    add(person, capsule(0.075, 0.36, trousers), sx * 0.09, 0.7, sx > 0 ? 0.02 : 0, sx > 0 ? 0.06 : -0.02, sx * 0.03);
-    add(person, capsule(0.062, 0.34, trousers), sx * 0.1, 0.3, sx > 0 ? 0.01 : 0, sx > 0 ? -0.04 : 0.02);
-    const boot = capsule(0.062, 0.14, boots); boot.scale.set(1, 0.9, 1); add(person, boot, sx * 0.105, 0.065, -0.05, Math.PI / 2);
+    add(person, capsule(0.068, 0.36, trousers), sx * 0.1, 0.7, sx > 0 ? 0.02 : 0, sx > 0 ? 0.06 : -0.02, sx * 0.06);
+    add(person, capsule(0.056, 0.34, trousers), sx * 0.125, 0.3, sx > 0 ? 0.01 : 0, sx > 0 ? -0.04 : 0.02, sx * 0.04);
+    const boot = capsule(0.056, 0.13, boots); boot.scale.set(1, 0.85, 1); add(person, boot, sx * 0.135, 0.06, -0.05, Math.PI / 2);
   }
   add(person, new THREE.Mesh(new THREE.SphereGeometry(0.16, 20, 14), trousers), 0, 0.9, 0).scale.set(0.98, 0.72, 0.74);   // hips
   // jacket body, slightly bloused, with a hem band
@@ -535,17 +535,20 @@ export function createBeam(canvas) {
   add(body, capsule(0.043, 0.08, skin), 0, 1.53, 0);                         // neck
   const head = new THREE.Group(); head.position.set(0, 1.64, 0); body.add(head);
   const skull = new THREE.Mesh(new THREE.SphereGeometry(0.1, 28, 20), skin); skull.scale.set(0.9, 1.05, 1); head.add(skull);
-  add(head, new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 8), skin), -0.09, -0.005, 0).scale.set(0.6, 1, 1);
-  add(head, new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 8), skin), 0.09, -0.005, 0).scale.set(0.6, 1, 1);
   // a knitted beanie with a folded brim
-  add(head, new THREE.Mesh(new THREE.SphereGeometry(0.112, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.52), dark), 0, 0.02, 0).scale.set(0.95, 1.12, 1.03);
-  add(head, new THREE.Mesh(new THREE.TorusGeometry(0.104, 0.02, 10, 30), dark), 0, 0.02, 0, Math.PI / 2).scale.set(0.95, 1.03, 1);
+  const beanie = add(head, new THREE.Mesh(new THREE.SphereGeometry(0.1, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.55), dark), 0, 0.012, 0.008, -0.12);
+  beanie.scale.set(0.93, 1.22, 1.02);                                         // snug, a little slouch toward the back
+  add(head, new THREE.Mesh(new THREE.TorusGeometry(0.093, 0.011, 8, 30), dark), 0, 0.02, 0, Math.PI / 2).scale.set(0.95, 1.05, 1);   // slim rolled edge
   // left arm, relaxed, hand by his side
-  const larm = new THREE.Group(); larm.position.set(-0.185, 1.4, 0); larm.rotation.z = -0.12; body.add(larm);
-  add(larm, capsule(0.056, 0.24, jacket), 0, -0.16, 0);
-  add(larm, capsule(0.049, 0.22, jacket), 0.01, -0.44, -0.03, 0.14);
-  add(larm, new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.012, 6, 14), jacketDark), 0.01, -0.56, -0.045, Math.PI / 2);
-  add(larm, new THREE.Mesh(new THREE.SphereGeometry(0.043, 12, 10), skin), 0.01, -0.62, -0.05).scale.set(0.8, 1.15, 0.65);
+  // left arm: relaxed at his side, a little away from the body, softly bent at the elbow
+  const larm = new THREE.Group(); larm.position.set(-0.185, 1.4, 0); larm.rotation.set(0.04, 0, -0.16); body.add(larm);
+  add(larm, new THREE.Mesh(new THREE.SphereGeometry(0.058, 12, 10), jacket), 0, 0, 0);       // shoulder
+  add(larm, capsule(0.053, 0.2, jacket), 0, -0.15, 0);
+  const lfore = new THREE.Group(); lfore.position.set(0, -0.3, 0); lfore.rotation.set(-0.22, 0, 0.1); larm.add(lfore);
+  add(lfore, new THREE.Mesh(new THREE.SphereGeometry(0.048, 12, 10), jacket), 0, 0, 0);      // elbow
+  add(lfore, capsule(0.045, 0.19, jacket), 0, -0.13, 0);
+  const lhand = add(lfore, new THREE.Mesh(new THREE.SphereGeometry(0.036, 12, 10), skin), 0.005, -0.29, 0.004);
+  lhand.scale.set(0.75, 1.25, 0.6);
   // right arm, raised, rigged like a real arm (posed each frame): shoulder → upper arm → elbow →
   // forearm → wrist → hand holding the torch. The upper arm and forearm are solved as a two-bone
   // chain so the elbow bends naturally; the hand turns at the wrist to point the torch.
@@ -556,7 +559,6 @@ export function createBeam(canvas) {
   const fore = new THREE.Group(); body.add(fore);
   add(fore, new THREE.Mesh(new THREE.SphereGeometry(0.052, 12, 10), jacket), 0, 0, 0);        // the elbow
   add(fore, capsule(0.05, 0.19, jacket), 0, 0.13, 0);
-  add(fore, new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.012, 6, 14), jacketDark), 0, 0.245, 0, Math.PI / 2);
   const hand = new THREE.Group(); body.add(hand);
   add(hand, new THREE.Mesh(new THREE.SphereGeometry(0.044, 12, 10), skin), 0, 0.03, 0).scale.set(0.85, 1.1, 0.75);
   add(hand, new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.024, 0.2, 16), new THREE.MeshStandardMaterial({ color: 0x2d2f33, metalness: 0.8, roughness: 0.3 })), 0, 0.1, 0);
@@ -957,6 +959,9 @@ export function createBeam(canvas) {
       fore.quaternion.setFromUnitVectors(up, foreDir);
       hand.position.copy(wristP);
       hand.quaternion.setFromUnitVectors(up, aimB);          // the wrist turns the torch onto the aim
+      // The hanging arm sways a little with his breath and swings gently as his body turns.
+      larm.rotation.z = -0.16 - breath * 0.015 + body.rotation.y * 0.15;
+      larm.rotation.x = 0.04 + body.rotation.y * 0.2;
       // He looks along the light.
       head.rotation.x += (0.12 + Math.max(0, aimB.y - 0.3) * 0.6 - head.rotation.x) * ease * 1.5;
       head.rotation.y += (Math.atan2(-aimB.x, -aimB.z) * 0.35 - head.rotation.y) * ease * 1.5;

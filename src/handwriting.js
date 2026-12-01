@@ -196,7 +196,7 @@ export async function createPenWriting(lineEls, fontUrl) {
 
   return {
     // Writes the lines one after another. onNib(x, y, visible) gives the nib's screen position.
-    write(gsap, { onNib, gapBetweenLines = 0.18, charsPerSecond = 16 } = {}) {
+    write(gsap, { onNib, gapBetweenLines = 0.1, charsPerSecond = 28, maxDuration = 3 } = {}) {
       const tl = gsap.timeline();
       const pos = new DOMPoint();
       lines.forEach((line, li) => {
@@ -204,8 +204,8 @@ export async function createPenWriting(lineEls, fontUrl) {
         const duration = line.chars / charsPerSecond;
         let at = li === 0 ? 0 : tl.duration() + gapBetweenLines;
         line.strokes.forEach((s) => {
-          if (s.wordStart) at += 0.12;                          // between words the pen lifts and moves on
-          else if (s.letterStart) at += 0.01;                   // the tiniest lift between letters
+          if (s.wordStart) at += 0.07;                          // between words the pen lifts and moves on
+          else if (s.letterStart) at += 0.004;                   // the tiniest lift between letters
           const d = s.path ? Math.max(0.04, (s.len / total) * duration) : 0.05;
           if (s.letterStart) tl.set(s.wet, { opacity: 0.4 }, at);   // the ink goes down wet
           if (s.path) {
@@ -228,11 +228,13 @@ export async function createPenWriting(lineEls, fontUrl) {
           at += d;
           if (s.letterEnd) {
             tl.to(s.rest, { opacity: 1, duration: 0.25, ease: 'power1.out' }, at);           // any last hairline
-            tl.to(s.wet, { opacity: 0, duration: 1.8, ease: 'power2.out' }, at + 0.1);        // …and the ink dries
+            tl.to(s.wet, { opacity: 0, duration: 0.6, ease: 'power2.out' }, at + 0.05);        // …and the ink dries
           }
         });
       });
       tl.add(() => onNib?.(0, 0, false));
+      const full = tl.duration();
+      if (full > maxDuration) tl.timeScale(full / maxDuration);   // the whole thing, ink drying included, never takes longer than maxDuration
       return tl;
     },
     // Show everything at once (reduced motion).
