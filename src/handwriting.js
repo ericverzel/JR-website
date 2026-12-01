@@ -196,7 +196,7 @@ export async function createPenWriting(lineEls, fontUrl) {
 
   return {
     // Writes the lines one after another. onNib(x, y, visible) gives the nib's screen position.
-    write(gsap, { onNib, gapBetweenLines = 0.3, charsPerSecond = 10 } = {}) {
+    write(gsap, { onNib, gapBetweenLines = 0.18, charsPerSecond = 16 } = {}) {
       const tl = gsap.timeline();
       const pos = new DOMPoint();
       lines.forEach((line, li) => {
@@ -204,8 +204,8 @@ export async function createPenWriting(lineEls, fontUrl) {
         const duration = line.chars / charsPerSecond;
         let at = li === 0 ? 0 : tl.duration() + gapBetweenLines;
         line.strokes.forEach((s) => {
-          if (s.wordStart) at += 0.22;                          // between words the pen lifts and moves on
-          else if (s.letterStart) at += 0.02;                   // the tiniest lift between letters
+          if (s.wordStart) at += 0.12;                          // between words the pen lifts and moves on
+          else if (s.letterStart) at += 0.01;                   // the tiniest lift between letters
           const d = s.path ? Math.max(0.04, (s.len / total) * duration) : 0.05;
           if (s.letterStart) tl.set(s.wet, { opacity: 0.4 }, at);   // the ink goes down wet
           if (s.path) {

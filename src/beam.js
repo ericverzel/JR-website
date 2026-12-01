@@ -521,60 +521,50 @@ export function createBeam(canvas) {
     add(person, capsule(0.062, 0.34, trousers), sx * 0.1, 0.3, sx > 0 ? 0.01 : 0, sx > 0 ? -0.04 : 0.02);
     const boot = capsule(0.062, 0.14, boots); boot.scale.set(1, 0.9, 1); add(person, boot, sx * 0.105, 0.065, -0.05, Math.PI / 2);
   }
-  add(person, new THREE.Mesh(new THREE.SphereGeometry(0.16, 20, 14), trousers), 0, 0.9, 0).scale.set(1.12, 0.75, 0.8);   // hips
+  add(person, new THREE.Mesh(new THREE.SphereGeometry(0.16, 20, 14), trousers), 0, 0.9, 0).scale.set(0.98, 0.72, 0.74);   // hips
   // jacket body, slightly bloused, with a hem band
   const torso = new THREE.Mesh(new THREE.LatheGeometry(
-    [[0, 0], [0.185, 0], [0.19, 0.04], [0.18, 0.16], [0.19, 0.32], [0.205, 0.46], [0.205, 0.53], [0.17, 0.6], [0.09, 0.645], [0, 0.65]].map(([a2, b2]) => new THREE.Vector2(a2, b2)), 36), jacket);
+    [[0, 0], [0.16, 0], [0.165, 0.04], [0.15, 0.16], [0.165, 0.32], [0.185, 0.46], [0.185, 0.53], [0.15, 0.6], [0.08, 0.645], [0, 0.65]].map(([a2, b2]) => new THREE.Vector2(a2, b2)), 36), jacket);
   torso.position.y = 0.84; torso.scale.set(1, 1, 0.66); body.add(torso);
-  add(body, new THREE.Mesh(new THREE.TorusGeometry(0.185, 0.018, 8, 36), jacketDark), 0, 0.86, 0, Math.PI / 2).scale.set(1, 0.66, 1);
+  add(body, new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.016, 8, 36), jacketDark), 0, 0.86, 0, Math.PI / 2).scale.set(1, 0.66, 1);
   // hood lying on the shoulders and upper back
   add(body, new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.045, 12, 24), jacketDark), 0, 1.47, 0.02, Math.PI / 2);
   add(body, new THREE.Mesh(new THREE.SphereGeometry(0.1, 18, 12), jacketDark), 0, 1.42, 0.1).scale.set(1.25, 0.75, 0.55);
-  add(body, new THREE.Mesh(new THREE.SphereGeometry(0.07, 16, 12), jacket), -0.18, 1.39, 0);
-  add(body, new THREE.Mesh(new THREE.SphereGeometry(0.07, 16, 12), jacket), 0.18, 1.39, 0);
-  // backpack: main bag, lid, side bottles, a rolled mat underneath, straps
-  const pack = capsule(0.11, 0.17, dark); pack.scale.set(1.15, 1, 0.58); add(body, pack, 0, 1.12, 0.15);
-  const lid = capsule(0.07, 0.14, dark); lid.scale.set(1, 0.55, 0.7); add(body, lid, 0, 1.33, 0.15, 0, Math.PI / 2);
-  for (const sx of [-1, 1]) add(body, new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.15, 12), jacketDark), sx * 0.14, 1.03, 0.15);
-  add(body, new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.3, 16), trousers), 0, 0.93, 0.15, 0, Math.PI / 2);
-  for (const sx of [-0.09, 0.09]) add(body, new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.013, 6, 18, Math.PI), dark), sx, 1.3, 0.02, 0, 0, Math.PI / 2);
-  add(body, capsule(0.045, 0.06, skin), 0, 1.53, 0);                         // neck
+  add(body, new THREE.Mesh(new THREE.SphereGeometry(0.068, 16, 12), jacket), -0.17, 1.39, 0);
+  add(body, new THREE.Mesh(new THREE.SphereGeometry(0.068, 16, 12), jacket), 0.17, 1.39, 0);
+  add(body, capsule(0.043, 0.08, skin), 0, 1.53, 0);                         // neck
   const head = new THREE.Group(); head.position.set(0, 1.64, 0); body.add(head);
   const skull = new THREE.Mesh(new THREE.SphereGeometry(0.1, 28, 20), skin); skull.scale.set(0.9, 1.05, 1); head.add(skull);
   add(head, new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 8), skin), -0.09, -0.005, 0).scale.set(0.6, 1, 1);
   add(head, new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 8), skin), 0.09, -0.005, 0).scale.set(0.6, 1, 1);
-  {
-    // short, curly hair: many small curls over the crown and back
-    const hr = rng(99), parts = [];
-    for (let i = 0; i < 150; i++) {
-      const a2 = hr() * Math.PI * 2, el = Math.asin(hr() * 1.1 - 0.12);
-      if (Math.sin(a2) > 0.5 && el < 0.45) continue;           // leave the face side bare
-      const g = new THREE.IcosahedronGeometry(0.022 + hr() * 0.018, 1);
-      const rr = 0.1 + hr() * 0.012;
-      g.translate(Math.cos(a2) * Math.cos(el) * rr, Math.sin(el) * rr * 1.05 + 0.015, -Math.sin(a2) * Math.cos(el) * rr);
-      parts.push(g);
-    }
-    head.add(new THREE.Mesh(mergeGeos(parts), hairMat));
-  }
   // a knitted beanie with a folded brim
   add(head, new THREE.Mesh(new THREE.SphereGeometry(0.112, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.52), dark), 0, 0.02, 0).scale.set(0.95, 1.12, 1.03);
   add(head, new THREE.Mesh(new THREE.TorusGeometry(0.104, 0.02, 10, 30), dark), 0, 0.02, 0, Math.PI / 2).scale.set(0.95, 1.03, 1);
   // left arm, relaxed, hand by his side
-  const larm = new THREE.Group(); larm.position.set(-0.2, 1.4, 0); larm.rotation.z = -0.12; body.add(larm);
+  const larm = new THREE.Group(); larm.position.set(-0.185, 1.4, 0); larm.rotation.z = -0.12; body.add(larm);
   add(larm, capsule(0.056, 0.24, jacket), 0, -0.16, 0);
   add(larm, capsule(0.049, 0.22, jacket), 0.01, -0.44, -0.03, 0.14);
   add(larm, new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.012, 6, 14), jacketDark), 0.01, -0.56, -0.045, Math.PI / 2);
   add(larm, new THREE.Mesh(new THREE.SphereGeometry(0.043, 12, 10), skin), 0.01, -0.62, -0.05).scale.set(0.8, 1.15, 0.65);
-  // right arm, raised: upper arm and forearm meet at a bent elbow (posed each frame)
-  const arm = new THREE.Group(); arm.position.set(0.2, 1.42, 0); body.add(arm);
+  // right arm, raised, rigged like a real arm (posed each frame): shoulder → upper arm → elbow →
+  // forearm → wrist → hand holding the torch. The upper arm and forearm are solved as a two-bone
+  // chain so the elbow bends naturally; the hand turns at the wrist to point the torch.
+  const UPPER = 0.3, FORE = 0.27;
+  const arm = new THREE.Group(); arm.position.set(0.185, 1.42, 0); body.add(arm);
   add(arm, capsule(0.056, 0.2, jacket), 0, 0.15, 0);
+  add(arm, new THREE.Mesh(new THREE.SphereGeometry(0.058, 12, 10), jacket), 0, 0, 0);          // a rounded shoulder
   const fore = new THREE.Group(); body.add(fore);
-  add(fore, capsule(0.05, 0.2, jacket), 0, 0.13, 0);
-  add(fore, new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.012, 6, 14), jacketDark), 0, 0.25, 0, Math.PI / 2);
-  add(fore, new THREE.Mesh(new THREE.SphereGeometry(0.044, 12, 10), skin), 0, 0.3, 0).scale.set(0.85, 1.1, 0.75);
-  add(fore, new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.024, 0.2, 16), new THREE.MeshStandardMaterial({ color: 0x2d2f33, metalness: 0.8, roughness: 0.3 })), 0, 0.37, 0);
-  const tipLocal = new THREE.Vector3(0, 0.48, 0);
-  const upperDir = new THREE.Vector3();
+  add(fore, new THREE.Mesh(new THREE.SphereGeometry(0.052, 12, 10), jacket), 0, 0, 0);        // the elbow
+  add(fore, capsule(0.05, 0.19, jacket), 0, 0.13, 0);
+  add(fore, new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.012, 6, 14), jacketDark), 0, 0.245, 0, Math.PI / 2);
+  const hand = new THREE.Group(); body.add(hand);
+  add(hand, new THREE.Mesh(new THREE.SphereGeometry(0.044, 12, 10), skin), 0, 0.03, 0).scale.set(0.85, 1.1, 0.75);
+  add(hand, new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.024, 0.2, 16), new THREE.MeshStandardMaterial({ color: 0x2d2f33, metalness: 0.8, roughness: 0.3 })), 0, 0.1, 0);
+  const tipLocal = new THREE.Vector3(0, 0.21, 0);
+  const upperDir = new THREE.Vector3(), foreDir = new THREE.Vector3();
+  const shoulderP = new THREE.Vector3(), elbowP = new THREE.Vector3(), wristP = new THREE.Vector3();
+  const reachDir = new THREE.Vector3(), elbowPole = new THREE.Vector3(), aimB = new THREE.Vector3(), armAim = new THREE.Vector3();
+  const invB = new THREE.Quaternion();
 
   const uPower = { value: 1 };   // the flashlight: 0 = off (while the page loads), 1 = on
 
@@ -911,7 +901,7 @@ export function createBeam(canvas) {
       ray.setFromCamera(ndc, camera);
       aimPoint.copy(ray.ray.origin).addScaledVector(ray.ray.direction, camZ + 30);   // near enough that the beam sweeps across the sky, not away from us
       person.updateMatrixWorld(true);
-      tip.copy(tipLocal); fore.localToWorld(tip);
+      tip.copy(tipLocal); hand.localToWorld(tip);
       aim.copy(aimPoint).sub(tip).normalize();
       if (aim.y < 0.18) { aim.y = 0.18; aim.normalize(); }   // always into the sky
       beamDir.lerp(aim, reduce ? 1 : 0.05).normalize();
@@ -929,16 +919,50 @@ export function createBeam(canvas) {
       body.scale.set(1 + breath * 0.006, 1, 1 + breath * 0.008);
       person.rotation.z = reduce ? 0 : Math.sin(t * 0.21) * 0.01;
       inv.copy(person.quaternion).invert();
-      tmp.copy(beamDir).applyQuaternion(inv); tmp.x *= -1;   // into his mirrored local space
-      upperDir.set(tmp.x * 0.6 + 0.32, tmp.y * 0.6 + 0.05, tmp.z * 0.6).normalize();   // elbow out to the side
+      tmp.copy(beamDir).applyQuaternion(inv); tmp.x *= -1;   // the aim, in his own (mirrored) space
+      // The body follows through: a slight turn toward the light, leaning back a touch as it rises.
+      const ease = reduce ? 1 : 0.06;
+      body.rotation.y += (THREE.MathUtils.clamp(-tmp.x, -1, 1) * 0.2 - body.rotation.y) * ease;
+      body.rotation.x += (Math.max(0, tmp.y - 0.55) * 0.14 - body.rotation.x) * ease;
+      body.updateMatrix();
+      invB.copy(body.quaternion).invert();
+      aimB.copy(tmp).applyQuaternion(invB);                  // the aim, relative to his torso
+      // Shoulder lifts a little as the arm goes up; the hand reaches out along the aim, a bit
+      // further when the light is held high overhead.
+      shoulderP.set(0.185, 1.42 + Math.max(0, aimB.y) * 0.035, 0.0);
+      const reach = 0.47 + Math.max(0, aimB.y) * 0.06;
+      // The arm itself never points at the camera (it would vanish into his body in silhouette):
+      // it reaches out to the side and up, and the wrist turns the torch the rest of the way.
+      armAim.copy(aimB);
+      armAim.z = Math.min(armAim.z, -0.05);
+      armAim.x += 0.35;
+      armAim.y = Math.max(armAim.y, 0.25);
+      armAim.normalize();
+      wristP.copy(shoulderP).addScaledVector(armAim, reach);
+      // Two-bone solve: the elbow sits where both segments meet, bent outward, down and back.
+      reachDir.subVectors(wristP, shoulderP);
+      const dist = Math.min(reachDir.length(), UPPER + FORE - 0.005);
+      reachDir.normalize();
+      const along = (UPPER * UPPER - FORE * FORE + dist * dist) / (2 * dist);
+      const out = Math.sqrt(Math.max(0, UPPER * UPPER - along * along));
+      elbowPole.set(0.75, -0.55, 0.3);
+      elbowPole.addScaledVector(reachDir, -elbowPole.dot(reachDir)).normalize();
+      elbowP.copy(shoulderP).addScaledVector(reachDir, along).addScaledVector(elbowPole, out);
+      wristP.copy(shoulderP).addScaledVector(reachDir, dist);
+      arm.position.copy(shoulderP);
+      upperDir.subVectors(elbowP, shoulderP).normalize();
       arm.quaternion.setFromUnitVectors(up, upperDir);
-      fore.position.copy(arm.position).addScaledVector(upperDir, 0.3);
-      fore.quaternion.setFromUnitVectors(up, tmp);
-      head.rotation.x = 0.2 + Math.max(0, beamDir.y - 0.5) * 0.5;
-      head.rotation.y = Math.atan2(-tmp.x, -tmp.z) * 0.3;
+      fore.position.copy(elbowP);
+      foreDir.subVectors(wristP, elbowP).normalize();
+      fore.quaternion.setFromUnitVectors(up, foreDir);
+      hand.position.copy(wristP);
+      hand.quaternion.setFromUnitVectors(up, aimB);          // the wrist turns the torch onto the aim
+      // He looks along the light.
+      head.rotation.x += (0.12 + Math.max(0, aimB.y - 0.3) * 0.6 - head.rotation.x) * ease * 1.5;
+      head.rotation.y += (Math.atan2(-aimB.x, -aimB.z) * 0.35 - head.rotation.y) * ease * 1.5;
 
       person.updateMatrixWorld(true);
-      tip.copy(tipLocal); fore.localToWorld(tip);
+      tip.copy(tipLocal); hand.localToWorld(tip);
       beam.position.copy(tip);
       beam.quaternion.setFromUnitVectors(up, beamDir);
       glare.position.copy(tip).addScaledVector(beamDir, 0.03);
