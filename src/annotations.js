@@ -107,20 +107,22 @@ export function setupAnnotations({ section, field, reduceMotion, isSmall, dnaWei
         const p = field.dnaScreen(phone ? it.t * 0.6 : it.t, it.s);
         const dx = p.x - rect.left;
         const dy = p.y - rect.top;
-        const edgeY = rect.height * (phone ? (it.up ? 0.26 : 0.72) : (it.up ? 0.27 : 0.75));
+        let edgeY = rect.height * (phone ? (it.up ? 0.26 : 0.72) : (it.up ? 0.27 : 0.75));
+        // always a clear stretch of line between the strand and the question
+        const minLine = rect.height * 0.12;
+        edgeY = it.up ? Math.min(edgeY, dy - minLine) : Math.max(edgeY, dy + minLine);
         const lw = it.el.offsetWidth;
         const lh = it.el.offsetHeight;
 
         // Label sits just past the line's elbow (centred on phones); eased so it glides.
-        const tx = phone ? (vw - lw) / 2 : clamp(dx - 24, pad, vw - lw - pad);
+        const tx = phone ? (vw - lw) / 2 : clamp(dx - lw / 2, pad, vw - lw - pad);   // centred over its line
         const ty = it.up ? edgeY - lh - 16 : edgeY + 16;
         it.x = it.x === null ? tx : it.x + (tx - it.x) * 0.12;
         it.y = it.y === null ? ty : it.y + (ty - it.y) * 0.12;
         it.el.style.transform = `translate(${it.x.toFixed(1)}px, ${it.y.toFixed(1)}px)`;
 
-        // Line: up/down out of the strand, then along under the question.
-        const end = dx <= it.x + lw / 2 ? it.x + lw : it.x;
-        it.path.setAttribute('d', `M${dx.toFixed(1)},${dy.toFixed(1)} V${edgeY.toFixed(1)} H${end.toFixed(1)}`);
+        // Line: straight up/down out of the strand to the question.
+        it.path.setAttribute('d', `M${dx.toFixed(1)},${dy.toFixed(1)} V${edgeY.toFixed(1)}`);
         it.path.style.strokeDashoffset = String(1 - it.st.line);
         const on = clamp(it.st.line * 4, 0, 1);
         for (const c of [it.dot, it.halo]) { c.setAttribute('cx', dx.toFixed(1)); c.setAttribute('cy', dy.toFixed(1)); }

@@ -321,13 +321,17 @@ if (!reduceMotion) {
     createPenWriting(lines, `${import.meta.env.BASE_URL}fonts/bunga-mekar-script.otf`)
       .then((pen) => {
         lines.forEach((l) => l.style.setProperty('--reveal', 1));
-        let nibOn = false;
+        let nibOn = false, nx = null, ny = null;
         const onNib = (x, y, on) => {
           if (on !== nibOn) { nibOn = on; gsap.to(tip, { opacity: on ? 1 : 0, duration: on ? 0.2 : 0.6 }); }
           if (!on) return;
           const hb = host.getBoundingClientRect();
-          tip.style.left = (x - hb.left) + 'px';
-          tip.style.top = (y - hb.top) + 'px';
+          // glide toward the writing point, so the nib travels between strokes instead of jumping
+          const tx = x - hb.left, ty = y - hb.top;
+          nx = nx === null ? tx : nx + (tx - nx) * 0.45;
+          ny = ny === null ? ty : ny + (ty - ny) * 0.45;
+          tip.style.left = nx + 'px';
+          tip.style.top = ny + 'px';
         };
         play = () => pen.write(gsap, { onNib });
         if (introAt) play();

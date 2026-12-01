@@ -189,9 +189,10 @@ export function createBeam(canvas) {
   const beamDir = new THREE.Vector3(0.45, 0.85, -0.25).normalize();
   const uBeamDir = { value: beamDir };
 
-  /* ---------- Milky Way frame: from the upper right corner down toward the middle of the sky ---------- */
-  const e1 = ndcDir(portrait ? -0.2 : -0.12, 1.15);
-  const d2 = ndcDir(portrait ? 0.15 : 0.2, -0.5);
+  /* ---------- Milky Way frame: a diagonal sweep from the upper left down to the lower right, like a
+     long-exposure photo, crossing the beam rather than hiding behind it ---------- */
+  const e1 = ndcDir(portrait ? -0.65 : -0.75, 1.15);
+  const d2 = ndcDir(portrait ? 0.55 : 0.6, -0.45);
   const mwN = new THREE.Vector3().crossVectors(e1, d2).normalize();
   const e2 = new THREE.Vector3().crossVectors(mwN, e1).normalize();
   const phi = Math.atan2(d2.dot(e2), d2.dot(e1));
@@ -216,26 +217,36 @@ export function createBeam(canvas) {
           float el = d.y;
           // A real night sky is never one colour: deep blue overhead, a richer blue below it,
           // violet toward the horizon, and a faint magenta afterglow low on one side.
-          vec3 zen = vec3(.0032, .0068, .032);
-          vec3 mid = vec3(.0065, .014, .062);
-          vec3 hor = vec3(.058, .046, .15);
+          vec3 zen = vec3(.004, .009, .045);
+          vec3 mid = vec3(.009, .02, .085);
+          vec3 hor = vec3(.05, .04, .13);
           float eh = smoothstep(-.03, .55, el);
           vec3 col = mix(hor, mid, smoothstep(0., .38, eh));
           col = mix(col, zen, smoothstep(.38, 1., eh));
-          col += vec3(.05, .018, .04) * exp(-max(el, 0.) * 7.) * smoothstep(.25, -.85, d.x);
+          col += vec3(.0, .012, .06) * smoothstep(.15, -.9, d.x) * (1. - smoothstep(.0, .9, el) * .4);   // royal blue toward the left
+          col += vec3(.07, .04, .018) * exp(-max(el, 0.) * 5.) * smoothstep(-.25, .85, d.x);          // warm brownish glow low on the right
+          col += vec3(.03, .01, .03) * exp(-max(el, 0.) * 8.) * smoothstep(.25, -.85, d.x);           // a trace of magenta low on the left
           float cloud = smoothstep(.5, .78, fbm3(vec3(d.x * 5. + uTime * .015, d.y * 34., d.z * 5. - uTime * .008) + 3.)) * exp(-max(el - .02, 0.) * 26.) * smoothstep(-.01, .03, el);
           col = mix(col, vec3(.045, .055, .085), cloud * .8);              // low clouds on the far horizon
           vec3 m = uRot * d;                                            // the sky turns slowly
-          // Milky Way: a soft, grainy glow along the band, brightest toward the upper right
+          // Milky Way, like a long-exposure photo: a wide band with a warm, dusty beige-pink core,
+          // bright clumps of star clouds, dark dust lanes winding through it, and a soft violet-blue
+          // glow spilling out to the sides. Brightest toward the upper right.
           float k = dot(m, uN);
           float th = atan(dot(m, uE2), dot(m, uE1));
           float str = (1. - smoothstep(uPhi * .85, uPhi * 1.15, th)) * smoothstep(-.6, -.1, th) * (.7 + .5 * smoothstep(0., uPhi, th));
-          float w = .05 * (1. + .5 * (fbm3(m * 9.) - .5));
-          float core = exp(-k * k / (w * w));
-          float wide = exp(-k * k / (w * w * 6.));
-          float cl = fbm3(m * 60.) * .35 + fbm3(m * 160.) * .65;   // fine grain, no big smoky clouds
-          float lanes = smoothstep(.5, .66, fbm3(m * 22. + 7.)) * exp(-k * k / (w * w * .6));
-          vec3 mw = vec3(.10, .11, .17) * core * pow(cl, 2.2) * .9 * (1. - lanes * .9) + vec3(.014, .017, .03) * wide * cl;
+          float kc = k - .018 * sin(th * 5. + 1.3);                     // the band meanders a little
+          float w = .075 * (1. + .6 * (fbm3(m * 7.) - .5));
+          float core = exp(-kc * kc / (w * w));
+          float wide = exp(-kc * kc / (w * w * 5.));
+          float cl = fbm3(m * 40.) * .35 + fbm3(m * 160.) * .65;        // fine grain of unresolved stars
+          float clumps = smoothstep(.38, .72, fbm3(m * 13. + 2.));       // bright star clouds
+          float rift = smoothstep(.47, .6, fbm3(m * 17. + 7.)) * exp(-pow(kc - w * .3 * sin(th * 7.), 2.) / (w * w * .3));
+          float tint = smoothstep(.38, .62, fbm3(m * 5. + 11.));
+          vec3 coreCol = mix(vec3(.5, .33, .17), vec3(.4, .19, .3), tint);       // warm tan ↔ dusky pink
+          vec3 mw = coreCol * core * pow(cl, 2.1) * 1.25 * (.5 + clumps * 1.1) * (1. - rift * .93)
+                  + vec3(.2, .22, .32) * core * clumps * clumps * pow(cl, 3.) * (1. - rift)   // bluish-white star clouds
+                  + vec3(.06, .055, .14) * wide * cl * (1. - rift * .45);        // violet-blue glow around it
           col += mw * str;
           // the beam brightens the haze it passes through
           float ang = acos(clamp(dot(d, uBeamDir), -1., 1.));
@@ -257,7 +268,7 @@ export function createBeam(canvas) {
       pos.push(dir.x * R, dir.y * R, dir.z * R);
       size.push(s); bright.push(b); seed.push(rand());
       const warm = rand();
-      const c = warm < 0.18 ? [1, 0.9, 0.78] : warm < 0.45 ? [0.78, 0.86, 1] : [0.92, 0.95, 1];
+      const c = warm < 0.14 ? [1, 0.74, 0.52] : warm < 0.24 ? [1, 0.66, 0.86] : warm < 0.56 ? [0.62, 0.76, 1] : [0.93, 0.95, 1];
       col.push(...c);
     };
     const v = new THREE.Vector3();
@@ -366,6 +377,43 @@ export function createBeam(canvas) {
     hill.position.z = camZ - d;
     scene.add(hill);
   }
+
+  const uCloud = { value: 1 };   // cloud strength (1 = as designed)
+  /* ---------- clouds: now and then a thin, barely-there bank drifts through the sky. Mostly the
+     sky is clear; where a bank passes, wisps veil the stars a little and the beam lights them
+     faintly as it crosses. ---------- */
+  const clouds = new THREE.Mesh(
+    new THREE.SphereGeometry(1000, 64, 32),
+    new THREE.ShaderMaterial({
+      side: THREE.BackSide, transparent: true, depthWrite: false,
+      uniforms: { uTime, uBeamDir, uCloud },
+      vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
+      fragmentShader: /* glsl */ `
+        uniform float uTime, uCloud; uniform vec3 uBeamDir; varying vec3 vDir;
+        ${NOISE}
+        void main() {
+          vec3 d = normalize(vDir);
+          float el = d.y;
+          float band = smoothstep(.02, .12, el) * smoothstep(.8, .3, el);   // above the hills, below the zenith
+          // a light, steady breeze carries them sideways; gentle gusts make the wisps stretch and
+          // curl a little as they go
+          float gust = sin(uTime * .05) * .5 + sin(uTime * .021 + 1.3) * .5;
+          vec2 p = vec2(atan(d.x, -d.z) * 2.4 + uTime * .011 + gust * .04, el * 6. + sin(uTime * .03 + d.x * 3.) * .03);
+          // where the banks are: a large, slow field, clear most of the time
+          float bank = smoothstep(.5, .68, fbm3(vec3(p.x * .32, p.y * .45, uTime * .003)));   // clear most of the time
+          // the wisps themselves, long and thin like high cirrus
+          float warp = fbm3(vec3(p * 1.7, 3. + uTime * .004));
+          float f = fbm3(vec3(p.x * 1.5 + warp * (.9 + gust * .15), p.y * 6. + warp * 1.4, uTime * .012));
+          float wisp = smoothstep(.38, .68, f);
+          float a = wisp * bank * band * uCloud;
+          float ang = acos(clamp(dot(d, uBeamDir), -1., 1.));
+          vec3 col = vec3(.03, .035, .062) + vec3(.06, .075, .12) * exp(-ang * ang / .03);   // the beam lights them faintly
+          gl_FragColor = vec4(col, a * .45);
+        }`,
+    }),
+  );
+  clouds.renderOrder = -0.5;
+  scene.add(clouds);
 
   /* ---------- the hill ---------- */
   const tg = new THREE.PlaneGeometry(320, 120, 260, 160);
@@ -554,35 +602,46 @@ export function createBeam(canvas) {
         // how much of his silhouette lies within radius r of this point (r in screen heights)
         float near(vec2 uv, float r) {
           float s = 0.;
-          for (int i = 0; i < 12; i++) {
-            float a = float(i) * .5236 + r * 40.;
+          for (int i = 0; i < 8; i++) {
+            float a = float(i) * .7854 + r * 40.;
             s += body(uv + vec2(cos(a) / uAspect, sin(a)) * r);
           }
-          return s / 12.;
+          return s / 8.;
         }
         void main() {
           vec2 p = vUv * 2. - 1.;
-          // its own slow flow, plus a little extra while the light is stirring it
+          // Heat vapor rising off him: thin filaments lift from his shoulders, head and raised arm,
+          // sway a little and thin out as they climb, slowly, the way warmth shimmers off skin
+          // on a cold night. A faint glow stays close around his outline.
           float t = uTime * .022 + uStirT;
-          vec3 q = vec3(p * 1.55, t);
-          vec3 w = vec3(fbm3(q + vec3(0., t * .8, 0.)), fbm3(q + vec3(5.2, 1.3, t)), 0.);
-          float f = fbm3(q * 1.25 + w * (1.9 + uStir * .5) + vec3(0., -t * 1.4, 0.));
-          // the outline itself ripples like smoke: sample his shape at a gently drifting offset
-          vec2 suv = gl_FragCoord.xy / uScreen + (w.xy - .5) * uFig * .05 * vec2(1. / uAspect, 1.);
-          float g = near(suv, uFig * .04) * .3 + near(suv, uFig * .09) * .38 + near(suv, uFig * .18) * .32;   // soft, no hard rim
-          float wisps = pow(1. - abs(f * 2. - 1.), 6.);              // thin bright filaments
-          float haze = smoothstep(.35, .8, f);
-          float warm = pow(1. - abs(fbm3(q * 2. + w * 2.4 + 9.) * 2. - 1.), 16.);
+          float rise = uTime * .045 + uStirT * 2.;                         // how far the vapor has risen
+          vec2 sp = gl_FragCoord.xy / uScreen;
+          // tall, thin filaments drifting upward
+          float fil = fbm3(vec3(p.x * 6.5, p.y * 1.4 - rise, t * .6));
+          float strands = smoothstep(.44, .78, fil);
+          // a slow sideways sway, larger the higher it rises
+          float sway = fbm3(vec3(p.x * 2.2, p.y * 1.8 - rise * .8, t)) - .5;
+          float vapor = 0.;
+          for (int j = 0; j < 5; j++) {
+            float fj = float(j);
+            // sample his shape a little below: the glow shows above him, lifting off his outline
+            vec2 off = vec2(sway * (.05 + fj * .035) / uAspect, -fj * .05) * uFig;
+            vapor += near(sp + off, uFig * (.03 + fj * .012)) * (1. - fj * .18);
+          }
+          vapor /= 3.2;
+          float rim = near(sp, uFig * .035);
+          float g = rim * .22 + vapor * (.25 + strands * 1.2);
+          float warm = smoothstep(.62, .8, fbm3(vec3(p.x * 4., p.y * 2. - rise, t + 9.)));
           float breath = .85 + .15 * sin(uTime * .2);
           // the side facing the light catches it
           vec2 bd = normalize(uBeamDir.xy + vec2(1e-4));
           float lit = smoothstep(-.1, 1., dot(normalize(p + vec2(1e-4)), bd));
           float glow = 1. + lit * .7 + uStir * (.3 + lit * .4);
-          vec3 col = vec3(.24, .42, 1.) * g * (.1 + wisps * .75 + haze * .12) * glow + vec3(1., .42, .3) * warm * g * .25;   // mostly wisps, barely any solid glow
-          col += vec3(.55, .65, .95) * g * wisps * (lit * .2 + uStir * .1);   // whiter where the light falls
-          float edge = smoothstep(1., .85, max(abs(p.x), abs(p.y)));      // never shows the plane's edge
-          edge *= mix(.3, 1., smoothstep(-.62, -.15, p.y));              // softer toward his feet, strongest around head and shoulders
-          gl_FragColor = vec4(col * edge * breath * .8 * uPower, 1.);
+          vec3 col = vec3(.24, .42, 1.) * g * glow + vec3(1., .5, .35) * warm * vapor * .12;
+          col += vec3(.55, .65, .95) * g * strands * (lit * .15 + uStir * .08);   // whiter where the light falls
+          float edge = smoothstep(1., .82, max(abs(p.x), abs(p.y)));      // never shows the plane's edge
+          edge *= mix(.25, 1., smoothstep(-.62, -.1, p.y));              // little at his feet, most above his shoulders
+          gl_FragColor = vec4(col * edge * breath * .85 * uPower, 1.);
         }`,
     }),
   );
@@ -640,8 +699,9 @@ export function createBeam(canvas) {
   glare.scale.set(0.45, 0.45, 1);
   scene.add(glare);
 
-  /* ---------- grass, swaying (desktop only: on a phone it's too small to see, so it isn't built) ---------- */
-  const blades = small ? 0 : 150000;
+  /* ---------- grass: still, simple, desktop only (it's barely visible in the dark, so it's kept light:
+     a third of the blades, no wind, no per-pixel noise; on a phone it isn't built at all) ---------- */
+  const blades = small ? 0 : 50000;
   const bg = new THREE.BufferGeometry();
   bg.setAttribute('position', new THREE.Float32BufferAttribute([-.5, 0, 0, .5, 0, 0, -.4, .35, 0, .4, .35, 0, -.22, .7, 0, .22, .7, 0, 0, 1, 0], 3));
   bg.setIndex([0, 1, 2, 2, 1, 3, 2, 3, 4, 4, 3, 5, 4, 5, 6]);
@@ -655,7 +715,7 @@ export function createBeam(canvas) {
     off[i * 4] = x; off[i * 4 + 1] = heightAt(x, z) - 0.02; off[i * 4 + 2] = z; off[i * 4 + 3] = rand() * 6.283;
     const near = Math.max(0, (z - 3) / 8);
     const crestShort = z < 4.5 ? 0.45 + 0.55 * Math.max(0, (z - 1) / 3.5) : 1;   // short turf where he stands
-    shp[i * 3] = 0.012 + rand() * 0.012 + near * 0.01;
+    shp[i * 3] = (0.012 + rand() * 0.012 + near * 0.01) * 1.45;   // a little wider: fewer blades, same cover
     shp[i * 3 + 1] = (0.06 + rand() * 0.1 + near * 0.07) * crestShort;
     shp[i * 3 + 2] = rand();
   }
@@ -664,32 +724,27 @@ export function createBeam(canvas) {
   const uLamp = { value: new THREE.Vector3() };
   const grass = new THREE.Mesh(ig, new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
-    uniforms: { uTime, uLamp },
+    uniforms: { uLamp },
     vertexShader: /* glsl */ `
       attribute vec4 aOffset; attribute vec3 aShape;
-      uniform float uTime;
-      varying float vH; varying float vTint; varying vec3 vW;
+      varying float vH; varying float vTint; varying float vPatch; varying vec3 vW;
       void main() {
         vec3 p = position;
         p.x *= aShape.x; p.y *= aShape.y;
-        float gust = sin(uTime * .25 + aOffset.x * .05 - aOffset.z * .04) * .5 + .5;
-        float wind = sin(uTime * .7 + aOffset.x * .35 + aOffset.z * .2) * (.25 + gust * .35) + sin(uTime * 1.6 + aOffset.z * 1.1 + aOffset.x) * .05;
         float lean = (fract(aOffset.w * 7.13) - .5) * .9;                 // each blade leans its own way
-        p.x += pow(position.y, 2.) * aShape.y * (.08 + wind * .06);
+        p.x += pow(position.y, 2.) * aShape.y * .1;
         p.z += pow(position.y, 1.6) * aShape.y * lean;
         float c = cos(aOffset.w), s = sin(aOffset.w);
         p = vec3(c * p.x - s * p.z, p.y, s * p.x + c * p.z);
         vec3 w = p + aOffset.xyz;
         vH = position.y; vTint = aShape.z; vW = w;
+        vPatch = .5 + .5 * sin(aOffset.x * .9 + 1.7) * sin(aOffset.z * 1.3);   // gentle patches, per blade
         gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.);
       }`,
     fragmentShader: /* glsl */ `
-      uniform vec3 uLamp; varying float vH; varying float vTint; varying vec3 vW;
-      ${NOISE}
+      uniform vec3 uLamp; varying float vH; varying float vTint; varying float vPatch; varying vec3 vW;
       void main() {
-        float pch = fbm3(vec3(vW.xz * .35, 2.));
-        vec3 base = mix(vec3(.022, .032, .015), vec3(.08, .095, .042), vTint * vTint) * (.5 + pch * 1.0);
-        base = mix(base, base * vec3(1.08, 1.04, .9), smoothstep(.6, .72, fbm3(vec3(vW.xz * .8, 9.))));   // dry tufts
+        vec3 base = mix(vec3(.022, .032, .015), vec3(.08, .095, .042), vTint * vTint) * (.5 + vPatch);
         float d = length(vW - uLamp);
         float lamp = 1. / (1. + d * d * .3);
         vec3 col = base * (.3 + vH * 1.3);
